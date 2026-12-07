@@ -1,0 +1,31 @@
+# 复制为 .dev.vars（已被 .gitignore 忽略）后按需修改。
+# 本地 `wrangler dev` 与 `pnpm test` 都会读这里的变量名；测试环境已在
+# vitest.config.ts 里内置测试值，无需本文件即可跑测试。
+
+ENVIRONMENT=development
+
+# 四个密钥都要求 ≥16 字符；生产用 `wrangler secret put <NAME>` 写入。
+JWT_ACCESS_SECRET=dev-access-secret-change-me
+JWT_REFRESH_SECRET=dev-refresh-secret-change-me
+JWT_ADMIN_SECRET=dev-admin-secret-change-me
+# 商店凭据加密密钥（AES-GCM）。可用 `openssl rand -base64 32` 生成。
+CREDENTIAL_ENCRYPTION_KEY=REPLACE_ME_openssl_rand_base64_32__
+CREDENTIAL_KEY_VERSION=1
+
+ACCESS_TOKEN_TTL=900s
+REFRESH_TOKEN_TTL=30d
+
+WEB_ORIGIN=http://127.0.0.1:5160
+DASH_ORIGIN=http://127.0.0.1:5161
+
+ALLOW_PUBLIC_REGISTRATION=true
+STORE_MOCK_ENABLED=true
+
+# 本地向 127.0.0.1 的 webhook 发通知时需要；生产必须为 false。
+ALLOW_PRIVATE_WEBHOOKS=true
+
+# 采集与通知参数（可选，留空用默认值）
+# WORKER_LOCK_SECONDS=300
+# NOTIFY_MAX_REVIEW_AGE_DAYS=30
+# TASK_RETENTION_DAYS=30
+# TELEGRAM_API_BASE=https://api.telegram.org
