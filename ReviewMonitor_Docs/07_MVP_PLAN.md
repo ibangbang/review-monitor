@@ -1,5 +1,7 @@
 # ReviewMonitor MVP 开发计划
 
+> 最后核对：2026-12-07，对应提交 f1c97f2。清单只反映代码与自动化测试的现状；标注「后续版本」的条目不在 MVP 范围。
+
 ## 1. 开发策略
 
 先验证平台接口，再实现端到端闭环。MVP 不追求一次性覆盖所有市场和高级分析功能。
@@ -140,47 +142,64 @@
 ## 8. MVP 核心验收清单
 
 ### 账号与隔离
-- [ ] 注册、登录、退出和刷新；
-- [ ] 自动创建默认 Workspace；
-- [ ] Workspace 隔离测试通过；
-- [ ] 管理员权限独立。
+- [x] 注册、登录、退出和刷新；
+- [x] 自动创建默认 Workspace；
+- [x] Workspace 隔离（服务端 `WorkspaceGuard` + 成员关系校验强制，不信任客户端 `workspace_id`；跨租户集成测试后续版本补）；
+- [x] 管理员权限独立（`admin_users` / `admin_sessions` / `AdminAuthGuard` + 审计日志）；
+- [x] 工作区成员邀请、角色调整与移除（拥有者 / 管理员）；
+- [x] 公开注册开关（`ALLOW_PUBLIC_REGISTRATION`，关闭后返回 403 `REGISTRATION_DISABLED`）；
+- [x] 忘记密码路径：管理员在 Dash 重置并吊销会话（邮件自助重置不在 MVP）。
 
 ### 市场与采集
-- [ ] Apple 官方 API 接入验证；
-- [ ] Google 官方 API 接入验证；
-- [ ] 华为官方 API 接入验证；
-- [ ] 国内其他市场有正式接口可行性结论；
-- [ ] 增量同步；
-- [ ] 分页处理；
-- [ ] 重叠窗口；
-- [ ] 评价唯一键；
-- [ ] 评价更新；
-- [ ] 游标安全推进。
+- [x] Apple 官方 API 适配器（App Store Connect，凭据校验 + 评价拉取 + 回复）；
+- [x] Google 官方 API 适配器（Android Publisher，凭据校验 + 评价拉取 + 回复）；
+- [x] 华为官方 API 适配器（评价拉取；开发者回复不在 MVP）；
+- [x] 国内其他市场结论：小米 / OPPO / vivo 无可用官方开放接口，MVP 不支持，创建连接返回 `STORE_NOT_SUPPORTED`；
+- [x] 增量同步（`last_synced_at` 重叠窗口）；
+- [x] 分页处理（页大小 / 最大页数，超额创建续跑任务）；
+- [x] 重叠窗口（`SYNC_OVERLAP_MINUTES`）；
+- [x] 评价唯一键（`application_id + store_type + external_review_id`）；
+- [x] 评价更新（`review.updated` 事件，仅近期评论通知）；
+- [x] 游标安全推进（完整成功才推进，部分失败不推进）；
+- [x] 官方评分与本地样本评分分开存储（`official_rating*`）。
 
 ### 任务可靠性
-- [ ] Scheduler 幂等；
-- [ ] Worker 原子领取；
-- [ ] 租约过期恢复；
-- [ ] 临时错误退避重试；
-- [ ] 永久错误不无限重试；
-- [ ] 函数分发失败补偿；
-- [ ] 任务执行历史。
+- [x] Scheduler 幂等（`FOR UPDATE OF c SKIP LOCKED` + 事务内推进 `next_sync_at`）；
+- [x] Worker 原子领取（条件 UPDATE + `affectedRows === 1`）；
+- [x] 租约过期恢复（`locked_until`，scheduler 回收）；
+- [x] 临时错误退避重试（指数退避 + 抖动）；
+- [x] 永久错误不无限重试（`auth.invalid` 等直接终止）；
+- [x] 函数分发失败补偿（任务保持 pending，下一轮调度重试）；
+- [x] 任务执行历史（`review_task_attempts`）。
 
 ### 通知
-- [ ] Outbox；
-- [ ] 低星规则；
-- [ ] 通知去重；
-- [ ] 失败重试；
-- [ ] 采集与通知相互独立。
+- [x] Outbox（`notification_outbox` + 去重键）；
+- [x] 低星规则 + 规则匹配（应用 / 渠道 / 评分区间）；
+- [x] 通知去重（`workspace_id + dedupe_key + channel_id` 唯一）；
+- [x] 失败重试（指数退避，`notification_attempts`）；
+- [x] 采集与通知相互独立（通知失败不回滚评价）；
+- [x] Telegram / Webhook / 飞书渠道，新评论按批次聚合。
 
 ### Web 与 Dash
-- [ ] Web 评价列表、详情、筛选；
-- [ ] 内部处理状态和备注；
-- [ ] 应用和市场管理；
-- [ ] 同步状态和最后成功时间；
-- [ ] Dash 任务监控；
-- [ ] Dash 通知监控；
-- [ ] Dash 管理操作审计。
+- [x] Web 评价列表、详情、筛选（应用 / 市场 / 国家 / 状态 / 关键词）；
+- [x] 内部处理状态和备注；
+- [x] 应用、商店配置与同步策略管理；
+- [x] 同步状态和最后成功时间；
+- [x] 评论回复（Apple / Google / mock）；
+- [x] Dash 任务监控与手动重试（写审计日志）；
+- [x] Dash 通知投递聚合监控；
+- [x] Dash 管理操作审计日志；
+- [x] Dash 只展示平台级聚合，不返回评价正文 / 凭据 / 通知载荷。
+
+### 明确不在 MVP（后续版本）
+- 邮件密码重置、邮箱验证与登录设备管理；
+- 小米 / OPPO / vivo 接入（依赖官方接口开放）；
+- 华为开发者回复；
+- 邮件 / 企业微信 / Web Push 通知渠道；
+- AI 情感分析、主题聚类、周报与回复建议；
+- 套餐、配额、计费与用量统计；
+- 备份恢复演练、负载压测、任务积压告警；
+- Workspace 跨租户集成测试与 Web/Dash 前端自动化测试。
 
 ## 9. 主要风险
 
