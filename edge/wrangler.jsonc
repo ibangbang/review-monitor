@@ -5,6 +5,8 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // 每分钟跑一次调度：扫描到期配置 → 领取采集任务 → 投递通知出箱。
+  "triggers": { "crons": ["* * * * *"] },
   // Replace database_id with the id printed by `wrangler d1 create reviewmonitor`.
   "d1_databases": [
     {

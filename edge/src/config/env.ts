@@ -28,6 +28,26 @@ export interface Env {
 
   /** HMAC shared with the scheduler/worker invocations. */
   INTERNAL_TRIGGER_SECRET?: string;
+
+  /**
+   * Sync pipeline tuning. All optional; `src/worker/config.ts` applies the
+   * defaults. D1 has no `ALTER ... DEFAULT` for these, so they live in env.
+   */
+  WORKER_LOCK_SECONDS?: string;
+  WORKER_TIME_BUDGET_MS?: string;
+  WORKER_BATCH_SIZE?: string;
+  SCHEDULER_BATCH_SIZE?: string;
+  NOTIFICATION_BATCH_SIZE?: string;
+  SYNC_PAGE_SIZE?: string;
+  SYNC_MAX_PAGES?: string;
+  SYNC_OVERLAP_MINUTES?: string;
+  NOTIFY_MAX_REVIEW_AGE_DAYS?: string;
+  TASK_RETENTION_DAYS?: string;
+  RETRY_BASE_SECONDS?: string;
+  RETRY_MAX_SECONDS?: string;
+
+  /** Local-dev escape hatch for 127.0.0.1 webhooks; never enable in prod. */
+  ALLOW_PRIVATE_WEBHOOKS?: string;
 }
 
 export interface Variables {

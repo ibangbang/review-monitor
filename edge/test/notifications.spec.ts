@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { newPublicId } from '../src/lib/ids';
 import { api, registerUser, testEnv, type RegisteredUser } from './helpers';
 
@@ -140,11 +140,17 @@ describe('notification channels', () => {
     });
     expect(created.status).toBe(201);
 
+    // 用桩替代真实外呼，避免测试环境做 DNS 解析（example.invalid 会抛未捕获的解析错误）。
+    const fetchStub = vi.fn(async (): Promise<Response> => {
+      throw new Error('network down');
+    });
+    vi.stubGlobal('fetch', fetchStub);
     const tested = await api(`/notification-channels/${created.body.data.id}/test`, {
       method: 'POST',
       cookie: user.cookie,
       headers: workspaceHeaders(user),
-    });
+    }).finally(() => vi.unstubAllGlobals());
+    expect(fetchStub).toHaveBeenCalled();
     expect(tested.status).toBe(200);
     expect(Object.keys(tested.body.data).sort()).toEqual(
       ['errorCode', 'errorMessage', 'statusCode', 'success', 'testedAt'].sort(),
