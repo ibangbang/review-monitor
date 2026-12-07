@@ -5,8 +5,8 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  // 每分钟跑一次调度：扫描到期配置 → 领取采集任务 → 投递通知出箱。
-  "triggers": { "crons": ["* * * * *"] },
+  // 每 5 分钟跑一次调度：扫描到期配置 → 领取采集任务 → 投递通知出箱。
+  "triggers": { "crons": ["*/5 * * * *"] },
   "d1_databases": [
     {
       "binding": "DB",

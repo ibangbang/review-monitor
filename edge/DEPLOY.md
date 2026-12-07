@@ -71,7 +71,7 @@ pnpm deploy            # = wrangler deploy
 `NotSupportedError`），本地 workerd 不强制，所以改成 210000 会有「本地能登录、线上 500」的坑。
 改迭代次数后必须重新种管理员（旧哈希解不开），见 `test/password-iterations.spec.ts`。
 
-`wrangler.jsonc` 已声明 `"triggers": { "crons": ["* * * * *"] }`，部署后每分钟会跑一次
+`wrangler.jsonc` 已声明 `"triggers": { "crons": ["*/5 * * * *"] }`，部署后每 5 分钟跑一次
 `runScheduledTick`（回收租约 → 建任务 → 采集 → 发通知 → 分析 → 告警 → 清理）。
 Cron 时区是 UTC；每日摘要在 `DIGEST_HOUR_UTC`（默认 1，即北京时间 9 点）触发。
 
