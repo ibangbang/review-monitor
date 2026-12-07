@@ -102,10 +102,16 @@ describe('sync task history', () => {
 
     await testEnv.DB.prepare(
       `INSERT INTO review_task_attempts (task_id, attempt_no, status, started_at, finished_at,
-        duration_ms, fetched_count, inserted_count, updated_count, error_code, error_message, created_at)
-       VALUES (?, 1, 'failed', ?, ?, 1800, 4, 0, 0, 'STORE_UPSTREAM_ERROR', 'boom', ?)`,
+        duration_ms, fetched_count, inserted_count, updated_count, error_code, error_message, debug, created_at)
+       VALUES (?, 1, 'failed', ?, ?, 1800, 4, 0, 0, 'STORE_UPSTREAM_ERROR', 'boom', ?, ?)`,
     )
-      .bind(internalId, '2026-12-07T09:00:00.000Z', '2026-12-07T09:00:01.800Z', '2026-12-07T09:00:00.000Z')
+      .bind(
+        internalId,
+        '2026-12-07T09:00:00.000Z',
+        '2026-12-07T09:00:01.800Z',
+        '[{"page":1,"status":500,"body":"oops"}]',
+        '2026-12-07T09:00:00.000Z',
+      )
       .run();
 
     const detail = await api(`/sync-tasks/${taskId}`, auth(user));
@@ -118,6 +124,7 @@ describe('sync task history', () => {
       durationMs: 1800,
       errorCode: 'STORE_UPSTREAM_ERROR',
       errorMessage: 'boom',
+      debug: [{ page: 1, status: 500, body: 'oops' }],
     });
 
     expect((await api(`/sync-tasks/${taskId}`, auth(other))).status).toBe(404);

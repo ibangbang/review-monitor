@@ -437,6 +437,8 @@ export const reviewTaskAttempts = sqliteTable(
     updatedCount: integer('updated_count').notNull().default(0),
     errorCode: text('error_code'),
     errorMessage: text('error_message'),
+    /** 上游请求 URL 与原始响应片段（JSON 数组，单次尝试最多 60k 字符）。 */
+    debug: text('debug'),
     createdAt: text('created_at').notNull(),
   },
   (table) => [

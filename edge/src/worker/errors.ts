@@ -4,7 +4,12 @@
  */
 export type ErrorClass = 'retryable' | 'permanent' | 'auth';
 
+import type { FetchDebugInfo } from '../adapters/types';
+
 export class WorkerError extends Error {
+  /** 上游响应的原文片段，便于在「同步记录」里看到商店真实返回。 */
+  debug?: FetchDebugInfo;
+
   constructor(
     readonly code: string,
     message: string,

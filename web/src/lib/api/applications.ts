@@ -166,6 +166,8 @@ export type SyncTaskAttempt = {
   updatedCount: number;
   errorCode: string | null;
   errorMessage: string | null;
+  /** 上游请求 URL 与原始响应片段（Worker 采集时记录）。 */
+  debug: unknown;
 };
 
 export type SyncTaskDetail = SyncTask & { attemptHistory: SyncTaskAttempt[] };

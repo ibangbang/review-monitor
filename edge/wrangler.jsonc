@@ -5,8 +5,8 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  // 每 5 分钟跑一次调度：扫描到期配置 → 领取采集任务 → 投递通知出箱。
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // 每 1 分钟跑一次调度：扫描到期配置 → 领取采集任务 → 投递通知出箱（Cloudflare 最小粒度）。
+  "triggers": { "crons": ["* * * * *"] },
   "d1_databases": [
     {
       "binding": "DB",
@@ -19,6 +19,8 @@
     "ENVIRONMENT": "production",
     "WEB_ORIGIN": "https://reviewmonitor-web.pages.dev",
     "DASH_ORIGIN": "https://reviewmonitor-dash.pages.dev",
-    "ALLOW_PUBLIC_REGISTRATION": "false"
+    "ALLOW_PUBLIC_REGISTRATION": "false",
+    // 每页 100 条，单次最多 10 页（1000 条），超出由 continuation 任务续拉。
+    "SYNC_PAGE_SIZE": "100"
   }
 }

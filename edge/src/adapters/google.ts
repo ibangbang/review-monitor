@@ -147,13 +147,16 @@ export class GoogleAdapter implements StoreReviewAdapter {
     const response = await fetchWithTimeout(url.toString(), {
       headers: { authorization: `Bearer ${token}` },
     });
+    const rawText = await response.clone().text();
     if (response.status === 404) {
       throw WorkerError.permanent('STORE_APP_NOT_EXIST', 'Google Play 上找不到该应用');
     }
     if (!response.ok) {
-      throw httpWorkerError(response.status, 'Google Play 评论接口');
+      const error = httpWorkerError(response.status, 'Google Play 评论接口');
+      error.debug = { requestUrl: url.toString(), status: response.status, body: rawText.slice(0, 20_000) };
+      throw error;
     }
-    const body = (await response.json()) as GoogleReviewsResponse;
+    const body = JSON.parse(rawText) as GoogleReviewsResponse;
     const reviews: NormalizedReview[] = (body.reviews ?? []).map((row) => {
       const comment = row.comments?.[0]?.userComment ?? null;
       const modified = timestampToDate(comment?.lastModified);
@@ -186,6 +189,7 @@ export class GoogleAdapter implements StoreReviewAdapter {
       nextCursor: next,
       hasMore: Boolean(next),
       sourceSyncedAt: reviews[0]?.sourceCreatedAt ?? null,
+      debug: { requestUrl: url.toString(), status: response.status, body: rawText.slice(0, 20_000) },
     };
   }
 

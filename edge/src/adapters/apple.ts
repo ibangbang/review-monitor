@@ -117,13 +117,16 @@ export class AppleAdapter implements StoreReviewAdapter {
     const response = await fetchWithTimeout(url.toString(), {
       headers: { authorization: `Bearer ${token}` },
     });
+    const rawText = await response.clone().text();
     if (response.status === 404) {
       throw WorkerError.permanent('STORE_APP_NOT_EXIST', 'App Store 上找不到该应用');
     }
     if (!response.ok) {
-      throw httpWorkerError(response.status, 'App Store 评论接口');
+      const error = httpWorkerError(response.status, 'App Store 评论接口');
+      error.debug = { requestUrl: url.toString(), status: response.status, body: rawText.slice(0, 20_000) };
+      throw error;
     }
-    const body = (await response.json()) as AppleReviewsResponse;
+    const body = JSON.parse(rawText) as AppleReviewsResponse;
     const rows = body.data ?? [];
     const reviews: NormalizedReview[] = rows.map((row) => {
       const attrs = row.attributes ?? {};
@@ -155,6 +158,7 @@ export class AppleAdapter implements StoreReviewAdapter {
       nextCursor: nextToken,
       hasMore: Boolean(nextToken),
       sourceSyncedAt: reviews[0]?.sourceCreatedAt ?? null,
+      debug: { requestUrl: url.toString(), status: response.status, body: rawText.slice(0, 20_000) },
     };
   }
 

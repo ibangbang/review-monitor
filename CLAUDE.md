@@ -160,7 +160,8 @@ MySQL 同时承担业务数据、任务队列（`review_tasks`）和通知 Outbo
 - **历史评论不通知**：`NOTIFY_MAX_REVIEW_AGE_DAYS`（默认 30，`cloudworker/src/config/env.ts`）之前的评论只入库，`isRecent()` 过滤掉；`review.updated` 同样只在评论是近期时才发。批量拉取老数据因此不会推一堆消息。
 - 新增事件要同时改：实体类型、`EVENT_TYPES`、Worker 生成点、`web/src/pages/app/notifications.tsx` 的 `EVENT_TYPE_LABELS` 与快捷模板。
 - 通知页的渠道与规则都支持编辑（渠道类型不可改，凭据字段留空 = 保持不变，勾选可移除签名密钥）；`GET /notification-channels` 的 `configPreview.url` 一律打码（`origin/…后四位`，Telegram 为 `botTokenMasked`），不回传完整 Webhook 地址。
-- 同步记录页在 `/app/sync-history`（`web/src/pages/app/sync-history.tsx`），数据来自 `GET /sync-tasks`（按应用/市场/状态/天数筛选，`GET /sync-tasks/:id` 返回 `attemptHistory` 执行日志）。
+- 同步记录页在 `/app/sync-history`（`web/src/pages/app/sync-history.tsx`），筛选条在表格卡**外面**，数据来自 `GET /sync-tasks`（按应用/市场/状态/天数筛选，`GET /sync-tasks/:id` 返回 `attemptHistory` 执行日志）。
+- 每次采集尝试会把上游请求 URL 与原始响应片段（每页最多 20k 字符、整体 60k 上限）写进 `review_task_attempts.debug`，详情页「查看商店原始响应」可展开；Apple 用 `cursor` 分页（`links.next`），Google 用 `nextPageToken`，默认 `SYNC_PAGE_SIZE=100`、`SYNC_MAX_PAGES=10`，超过则由 continuation 任务续拉。
 - 通知页的「测试」走 `POST /notification-channels/:id/test`，响应为 `{success, statusCode, errorCode, errorMessage, testedAt}`；前端必须读 `success`/`errorMessage`（曾误读 `sent`/`message` 导致永远提示失败）。
 
 ## 同步策略（应用 × 市场连接）

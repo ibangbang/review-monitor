@@ -20,6 +20,15 @@ import type {
   SyncResult,
 } from './types';
 
+const DEBUG_MAX_CHARS = 60_000;
+
+/** Trace is written into review_task_attempts.debug (TEXT); cap it so D1 rows stay small. */
+function serializeTrace(entries: Array<Record<string, unknown>>): string | null {
+  if (!entries.length) return null;
+  const json = JSON.stringify(entries);
+  return json.length > DEBUG_MAX_CHARS ? `${json.slice(0, DEBUG_MAX_CHARS)}…[truncated]` : json;
+}
+
 interface PersistOutcome {
   inserted: number;
   updated: number;
@@ -381,11 +390,11 @@ export class ReviewSyncService {
     await this.cursorStatement(configId, cursor, nowIso()).run();
   }
 
-  private async markSucceeded(task: ReviewTaskRow, counts: {
-    fetched: number;
-    inserted: number;
-    updated: number;
-  }): Promise<void> {
+  private async markSucceeded(
+    task: ReviewTaskRow,
+    counts: { fetched: number; inserted: number; updated: number },
+    trace: Array<Record<string, unknown>> = [],
+  ): Promise<void> {
     const now = nowIso();
     const changes = await run(
       this.db,
@@ -403,7 +412,7 @@ export class ReviewSyncService {
       this.db,
       `UPDATE review_task_attempts
           SET status = 'succeeded', finished_at = ?, duration_ms = ?,
-              fetched_count = ?, inserted_count = ?, updated_count = ?
+              fetched_count = ?, inserted_count = ?, updated_count = ?, debug = ?
         WHERE task_id = ? AND attempt_no = ?`,
       [
         now,
@@ -411,6 +420,7 @@ export class ReviewSyncService {
         counts.fetched,
         counts.inserted,
         counts.updated,
+        serializeTrace(trace),
         task.id,
         Math.max(1, task.attempts),
       ],
@@ -484,6 +494,7 @@ export class ReviewSyncService {
     task: ReviewTaskRow,
     context: SyncContext | null,
     error: WorkerError,
+    trace: Array<Record<string, unknown>> = [],
   ): Promise<SyncResult> {
     const now = nowIso();
     const retryable = error.retryable && task.attempts < task.max_attempts;
@@ -510,13 +521,14 @@ export class ReviewSyncService {
       this.db,
       `UPDATE review_task_attempts
           SET status = 'failed', finished_at = ?, duration_ms = ?,
-              error_code = ?, error_message = ?
+              error_code = ?, error_message = ?, debug = ?
         WHERE task_id = ? AND attempt_no = ?`,
       [
         now,
         Math.max(0, Date.now() - Date.parse(task.started_at ?? now)),
         error.code,
         clampErrorMessage(error.message),
+        serializeTrace(trace),
         task.id,
         Math.max(1, task.attempts),
       ],
@@ -619,6 +631,7 @@ export class ReviewSyncService {
     let inserted = 0;
     let updated = 0;
     let pages = 0;
+    const trace: Array<Record<string, unknown>> = [];
     const newReviews: NewReviewSummary[] = [];
     let continuation = false;
 
@@ -649,6 +662,7 @@ export class ReviewSyncService {
         });
         pages += 1;
         fetched += page.reviews.length;
+        if (page.debug) trace.push({ page: pages, ...page.debug });
         const nextCursor = page.pageToken ?? page.nextCursor ?? null;
         const outcome = await this.persistPage(task, context, page.reviews, nextCursor);
         inserted += outcome.inserted;
@@ -664,7 +678,7 @@ export class ReviewSyncService {
       }
 
       await refreshAppMeta(this.env, context.storeApp, credential);
-      await this.markSucceeded(task, { fetched, inserted, updated });
+      await this.markSucceeded(task, { fetched, inserted, updated }, trace);
       if (newReviews.length > 0) {
         await this.enqueueBatchNotifications(task, context, newReviews);
       }
@@ -688,7 +702,8 @@ export class ReviewSyncService {
       };
     } catch (error) {
       const workerError = toWorkerError(error, 'SYNC_FAILED');
-      const failed = await this.markFailed(task, context, workerError);
+      if (workerError.debug) trace.push({ page: pages + 1, ...workerError.debug });
+      const failed = await this.markFailed(task, context, workerError, trace);
       return { ...failed, fetched, inserted, updated, pages };
     }
   }

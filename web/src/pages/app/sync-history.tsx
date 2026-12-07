@@ -107,8 +107,8 @@ export function SyncHistoryPage() {
         }
       />
 
-      <div className="rounded-xl border bg-card">
-        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+      <div className="rounded-xl border bg-card px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[12rem] flex-1">
             <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -166,7 +166,9 @@ export function SyncHistoryPage() {
             ))}
           </Select>
         </div>
+      </div>
 
+      <div className="rounded-xl border bg-card">
         {listQuery.isLoading ? (
           <div className="p-5">
             <LoadingBlock rows={5} />
@@ -341,6 +343,7 @@ function SyncTaskDetailDialog({
                           {attempt.errorCode}：{attempt.errorMessage ?? ''}
                         </p>
                       ) : null}
+                      {attempt.debug ? <DebugTrace debug={attempt.debug} /> : null}
                     </div>
                     <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                       {attempt.fetchedCount} / {attempt.insertedCount + attempt.updatedCount}
@@ -353,5 +356,42 @@ function SyncTaskDetailDialog({
         </div>
       )}
     </Dialog>
+  );
+}
+
+type DebugEntry = { page?: number; requestUrl?: string; status?: number; body?: string };
+
+function prettyBody(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
+/** 商店返回的原始响应：折叠展示，避免撑爆弹窗。 */
+function DebugTrace({ debug }: { debug: unknown }) {
+  const entries: DebugEntry[] = Array.isArray(debug) ? (debug as DebugEntry[]) : [{ body: String(debug) }];
+  return (
+    <details className="mt-1.5">
+      <summary className="cursor-pointer select-none text-[11px] text-muted-foreground hover:text-foreground">
+        查看商店原始响应（{entries.length} 页）
+      </summary>
+      <div className="mt-1.5 space-y-2">
+        {entries.map((entry, index) => (
+          <div key={index} className="rounded-md border bg-muted/30 px-2.5 py-2">
+            <p className="break-all text-[11px] text-muted-foreground">
+              第 {entry.page ?? index + 1} 页 · HTTP {entry.status ?? '—'}
+              {entry.requestUrl ? ` · ${entry.requestUrl}` : ''}
+            </p>
+            {entry.body ? (
+              <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10.5px] leading-relaxed">
+                {prettyBody(entry.body)}
+              </pre>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }

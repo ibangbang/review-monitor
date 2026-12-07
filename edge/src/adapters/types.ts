@@ -50,8 +50,16 @@ export interface FetchReviewsResult {
   nextCursor?: string | null;
   pageToken?: string | null;
   hasMore: boolean;
+  /** 原始请求与响应片段，写入 review_task_attempts.debug 供「同步记录」排查。 */
+  debug?: FetchDebugInfo;
   /** Timestamp of the most recent review seen, for cursors/monitoring. */
   sourceSyncedAt?: Date | null;
+}
+
+export interface FetchDebugInfo {
+  requestUrl?: string;
+  status?: number;
+  body?: string;
 }
 
 export interface ValidationResult {

@@ -32,6 +32,8 @@ export type PublicSyncAttempt = {
   updatedCount: number;
   errorCode: string | null;
   errorMessage: string | null;
+  /** Parsed upstream trace (request URL + raw response snippets), null when nothing was received. */
+  debug: unknown;
 };
 
 export type PublicSyncTaskDetail = PublicSyncTask & { attemptHistory: PublicSyncAttempt[] };
@@ -58,6 +60,15 @@ type TaskRow = {
   store_display_name: string | null;
 };
 
+function parseDebug(raw: string | null): unknown {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
 type AttemptRow = {
   attempt_no: number;
   status: string;
@@ -69,6 +80,7 @@ type AttemptRow = {
   updated_count: number;
   error_code: string | null;
   error_message: string | null;
+  debug: string | null;
 };
 
 type SyncTaskQuery = {
@@ -180,7 +192,7 @@ export async function getSyncTask(c: AppContext, publicId: string): Promise<Publ
 
   const attempts = await c.env.DB.prepare(
     `SELECT attempt_no, status, started_at, finished_at, duration_ms, fetched_count,
-            inserted_count, updated_count, error_code, error_message
+            inserted_count, updated_count, error_code, error_message, debug
        FROM review_task_attempts WHERE task_id = ? ORDER BY attempt_no ASC`,
   )
     .bind(row.task_id)
@@ -199,6 +211,7 @@ export async function getSyncTask(c: AppContext, publicId: string): Promise<Publ
       updatedCount: attempt.updated_count,
       errorCode: attempt.error_code,
       errorMessage: attempt.error_message,
+      debug: parseDebug(attempt.debug),
     })),
   };
 }
