@@ -38,6 +38,7 @@ export interface Env {
   WORKER_BATCH_SIZE?: string;
   SCHEDULER_BATCH_SIZE?: string;
   NOTIFICATION_BATCH_SIZE?: string;
+  ANALYSIS_BATCH_SIZE?: string;
   SYNC_PAGE_SIZE?: string;
   SYNC_MAX_PAGES?: string;
   SYNC_OVERLAP_MINUTES?: string;

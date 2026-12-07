@@ -378,3 +378,93 @@ function resolveRange(query: AnalyticsRangeQuery): Range {
   }
   return { from, to };
 }
+
+export async function sentiment(c: AppContext, query: AnalyticsRangeQuery) {
+  const workspace = c.get('workspace')!;
+  const range = resolveRange(query);
+  const applicationId = await resolveApplication(c, workspace.id, query.applicationId);
+  const scopeSql = applicationId ? ' AND application_id = ?' : '';
+  const scopeParams = applicationId ? [applicationId] : [];
+  const params: Array<string | number> = [
+    workspace.id,
+    range.from.toISOString(),
+    range.to.toISOString(),
+    ...scopeParams,
+  ];
+
+  const counts = await c.env.DB.prepare(
+    `SELECT sentiment, COUNT(*) AS reviewCount
+       FROM reviews
+      WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at <= ? AND application_id NOT IN (SELECT id FROM applications WHERE status = 'archived')${scopeSql}
+      GROUP BY sentiment`,
+  )
+    .bind(...params)
+    .all<{ sentiment: string | null; reviewCount: number }>();
+
+  const bySentiment = new Map<string, number>();
+  for (const row of counts.results) {
+    bySentiment.set(row.sentiment ?? 'unanalyzed', Number(row.reviewCount));
+  }
+  const positive = bySentiment.get('positive') ?? 0;
+  const neutral = bySentiment.get('neutral') ?? 0;
+  const negative = bySentiment.get('negative') ?? 0;
+  const analyzed = positive + neutral + negative;
+  const unanalyzed = bySentiment.get('unanalyzed') ?? 0;
+  const total = analyzed + unanalyzed;
+  const ratio = (value: number) => (analyzed === 0 ? null : Number(((value / analyzed) * 100).toFixed(1)));
+
+  const topicRows = await c.env.DB.prepare(
+    `SELECT topics, sentiment
+       FROM reviews
+      WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at <= ?
+        AND topics IS NOT NULL AND topics <> '' AND topics <> '[]'
+        AND application_id NOT IN (SELECT id FROM applications WHERE status = 'archived')${scopeSql}`,
+  )
+    .bind(...params)
+    .all<{ topics: string; sentiment: string | null }>();
+
+  const topicCounts = new Map<string, { count: number; negativeCount: number }>();
+  for (const row of topicRows.results) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.topics);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(parsed)) continue;
+    for (const topic of parsed) {
+      if (typeof topic !== 'string') continue;
+      const entry = topicCounts.get(topic) ?? { count: 0, negativeCount: 0 };
+      entry.count += 1;
+      if (row.sentiment === 'negative') entry.negativeCount += 1;
+      topicCounts.set(topic, entry);
+    }
+  }
+  const topics = [...topicCounts.entries()]
+    .map(([topic, value]) => ({ topic, count: value.count, negativeCount: value.negativeCount }))
+    .sort((a, b) => b.count - a.count || a.topic.localeCompare(b.topic))
+    .slice(0, 8);
+
+  return {
+    asOf: nowIso(),
+    range: { from: range.from.toISOString(), to: range.to.toISOString() },
+    scope: { applicationId: query.applicationId ?? null },
+    totals: {
+      total,
+      analyzed,
+      unanalyzed,
+      positive,
+      neutral,
+      negative,
+      positiveRatio: ratio(positive),
+      neutralRatio: ratio(neutral),
+      negativeRatio: ratio(negative),
+    },
+    buckets: [
+      { sentiment: 'positive', reviewCount: positive, ratio: ratio(positive) },
+      { sentiment: 'neutral', reviewCount: neutral, ratio: ratio(neutral) },
+      { sentiment: 'negative', reviewCount: negative, ratio: ratio(negative) },
+    ],
+    topics,
+  };
+}

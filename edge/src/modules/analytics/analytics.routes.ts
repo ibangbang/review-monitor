@@ -12,6 +12,7 @@ import {
   comparison,
   distribution,
   overview,
+  sentiment,
   syncHealth,
   trend,
 } from './analytics.service';
@@ -30,6 +31,10 @@ analyticsRoutes.get('/reviews/trend', async (c) =>
 
 analyticsRoutes.get('/reviews/distribution', async (c) =>
   ok(c, await distribution(c, parseQuery(c, analyticsRangeQuerySchema))),
+);
+
+analyticsRoutes.get('/sentiment', async (c) =>
+  ok(c, await sentiment(c, parseQuery(c, analyticsRangeQuerySchema))),
 );
 
 analyticsRoutes.get('/applications/comparison', async (c) =>

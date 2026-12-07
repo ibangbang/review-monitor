@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { REVIEW_TOPICS, SENTIMENTS } from '../../analysis/types';
 
 export const STORE_TYPES = [
   'apple',
@@ -38,6 +39,8 @@ export const reviewListQuerySchema = z
     status: z.enum(REVIEW_STATUSES).optional(),
     country: z.string().max(2).optional(),
     appVersion: z.string().max(64).optional(),
+    sentiment: z.enum(SENTIMENTS).optional(),
+    topic: z.enum(REVIEW_TOPICS).optional(),
     keyword: z.string().max(200).optional(),
     from: isoDateString.optional(),
     to: isoDateString.optional(),

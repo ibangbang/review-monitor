@@ -63,6 +63,11 @@ interface ReviewRow {
   developer_reply: string | null;
   developer_reply_at: string | null;
   internal_status: string;
+  sentiment: string | null;
+  sentiment_score: number | null;
+  topics: string | null;
+  analysis_version: string | null;
+  analyzed_at: string | null;
   raw_data: string | null;
   first_seen_at: string | null;
   last_synced_at: string | null;
@@ -134,6 +139,9 @@ export interface PublicReview {
   internalStatus: string;
   storeType: string;
   externalReviewId: string;
+  sentiment: string | null;
+  sentimentScore: number | null;
+  topics: string[];
   application: { id: string; name: string; iconUrl: string | null } | null;
   storeApp: {
     id: string;
@@ -199,6 +207,14 @@ export async function listReviews(
   if (query.country) {
     conditions.push('r.country_code = ?');
     params.push(query.country.toUpperCase());
+  }
+  if (query.sentiment) {
+    conditions.push('r.sentiment = ?');
+    params.push(query.sentiment);
+  }
+  if (query.topic) {
+    conditions.push('r.topics LIKE ?');
+    params.push(`%"${query.topic}"%`);
   }
   if (query.appVersion) {
     conditions.push('r.app_version = ?');
@@ -571,6 +587,9 @@ function toPublicReview(row: JoinedReviewRow): PublicReview {
     internalStatus: row.internal_status,
     storeType: row.store_type,
     externalReviewId: row.external_review_id,
+    sentiment: row.sentiment ?? null,
+    sentimentScore: row.sentiment_score ?? null,
+    topics: parseTopics(row.topics),
     application: row.app_public_id
       ? { id: row.app_public_id, name: row.app_name ?? '', iconUrl: row.app_icon_url }
       : null,
@@ -583,6 +602,16 @@ function toPublicReview(row: JoinedReviewRow): PublicReview {
         }
       : null,
   };
+}
+
+function parseTopics(value: string | null | undefined): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 function parseJsonText(value: string | null): unknown {

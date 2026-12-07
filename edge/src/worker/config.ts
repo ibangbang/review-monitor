@@ -16,6 +16,7 @@ export interface WorkerConfig {
   schedulerBatchSize: number;
   /** Notification outbox rows delivered per tick. */
   notificationBatchSize: number;
+  analysisBatchSize: number;
   syncPageSize: number;
   syncMaxPages: number;
   syncOverlapMinutes: number;
@@ -40,6 +41,7 @@ export function loadWorkerConfig(env: Env): WorkerConfig {
     workerBatchSize: intValue(env.WORKER_BATCH_SIZE, 5, 1, 50),
     schedulerBatchSize: intValue(env.SCHEDULER_BATCH_SIZE, 50, 1, 200),
     notificationBatchSize: intValue(env.NOTIFICATION_BATCH_SIZE, 20, 1, 100),
+    analysisBatchSize: intValue(env.ANALYSIS_BATCH_SIZE, 40, 1, 200),
     syncPageSize: intValue(env.SYNC_PAGE_SIZE, 30, 1, 200),
     syncMaxPages: intValue(env.SYNC_MAX_PAGES, 10, 1, 100),
     syncOverlapMinutes: intValue(env.SYNC_OVERLAP_MINUTES, 10, 0, 24 * 60),

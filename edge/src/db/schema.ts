@@ -299,6 +299,13 @@ export const reviews = sqliteTable(
     developerReply: text('developer_reply'),
     developerReplyAt: text('developer_reply_at'),
     internalStatus: text('internal_status').notNull().default('unprocessed'),
+    /** positive|neutral|negative，由 src/analysis 写入；NULL 表示尚未分析。 */
+    sentiment: text('sentiment'),
+    sentimentScore: real('sentiment_score'),
+    /** JSON 数组，元素取自 REVIEW_TOPICS。 */
+    topics: text('topics'),
+    analysisVersion: text('analysis_version'),
+    analyzedAt: text('analyzed_at'),
     rawData: text('raw_data'),
     firstSeenAt: text('first_seen_at').notNull(),
     lastSyncedAt: text('last_synced_at').notNull(),

@@ -1,3 +1,4 @@
+import { analyzePendingReviews } from '../analysis/pipeline';
 import type { Env } from '../config/env';
 import { newPublicId } from '../lib/ids';
 import { loadWorkerConfig } from './config';
@@ -12,6 +13,7 @@ export interface TickSummary {
   skipped: number;
   tasks: { run: number; succeeded: number; failed: number; retry: number };
   notifications: { run: number; sent: number; failed: number; retry: number };
+  analysis: { analyzed: number; remaining: number };
   cleaned: number;
   durationMs: number;
 }
@@ -35,6 +37,7 @@ export async function runScheduledTick(env: Env, scheduledTime = Date.now()): Pr
     skipped: 0,
     tasks: { run: 0, succeeded: 0, failed: 0, retry: 0 },
     notifications: { run: 0, sent: 0, failed: 0, retry: 0 },
+    analysis: { analyzed: 0, remaining: 0 },
     cleaned: 0,
     durationMs: 0,
   };
@@ -64,6 +67,15 @@ export async function runScheduledTick(env: Env, scheduledTime = Date.now()): Pr
     if (result.status === 'sent') summary.notifications.sent += 1;
     else if (result.status === 'pending') summary.notifications.retry += 1;
     else if (result.status === 'failed') summary.notifications.failed += 1;
+  }
+
+  if (Date.now() - startedAt < config.timeBudgetMs) {
+    try {
+      const analyzed = await analyzePendingReviews(env.DB, { limit: config.analysisBatchSize });
+      summary.analysis = { analyzed: analyzed.analyzed, remaining: analyzed.remaining };
+    } catch (error) {
+      workerLog.warn('review analysis skipped', { error: String(error) });
+    }
   }
 
   summary.cleaned = await scheduler.cleanupRetention();
