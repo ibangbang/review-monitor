@@ -20,14 +20,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - project: edge
+            test: true
+            build: pnpm exec wrangler deploy --dry-run --outdir=dist
           - project: api
             test: true
+            build: pnpm build
           - project: cloudworker
             test: true
+            build: pnpm build
           - project: web
             test: false
+            build: pnpm build
           - project: dash
             test: false
+            build: pnpm build
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -50,4 +57,4 @@ jobs:
         run: pnpm test
       - name: Build
         working-directory: ${{ matrix.project }}
-        run: pnpm build
+        run: ${{ matrix.build }}
