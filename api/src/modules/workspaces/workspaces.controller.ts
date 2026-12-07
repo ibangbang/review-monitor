@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Param,
   Patch,
   Post,
   UseGuards,
@@ -14,7 +16,12 @@ import { WorkspaceRoles } from '../../common/decorators/workspace-roles.decorato
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
 import { WorkspaceRolesGuard } from '../../common/guards/workspace-roles.guard';
 import type { AuthUser, WorkspaceContext } from '../../common/types/request.types';
-import { CreateWorkspaceDto, UpdateWorkspaceDto } from './workspaces.dto';
+import {
+  CreateWorkspaceDto,
+  InviteMemberDto,
+  UpdateMemberRoleDto,
+  UpdateWorkspaceDto,
+} from './workspaces.dto';
 import { WorkspacesService } from './workspaces.service';
 
 @Controller('workspaces')
@@ -54,5 +61,45 @@ export class WorkspaceDetailController {
   @Get('members')
   async members(@CurrentWorkspace() workspace: WorkspaceContext) {
     return this.workspaces.listMembers(workspace.id);
+  }
+
+  @Post('members')
+  @WorkspaceRoles('owner', 'admin')
+  async inviteMember(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: InviteMemberDto,
+  ) {
+    return this.workspaces.inviteMember(
+      workspace.id,
+      { userId: user.id, role: workspace.role },
+      dto,
+    );
+  }
+
+  @Patch('members/:userPublicId')
+  @WorkspaceRoles('owner', 'admin')
+  async updateMemberRole(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @Param('userPublicId') userPublicId: string,
+    @Body() dto: UpdateMemberRoleDto,
+  ) {
+    return this.workspaces.updateMemberRole(
+      workspace.id,
+      { userId: user.id, role: workspace.role },
+      userPublicId,
+      dto.role,
+    );
+  }
+
+  @Delete('members/:userPublicId')
+  @WorkspaceRoles('owner', 'admin')
+  async removeMember(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @Param('userPublicId') userPublicId: string,
+  ) {
+    return this.workspaces.removeMember(workspace.id, { userId: user.id, role: workspace.role }, userPublicId);
   }
 }

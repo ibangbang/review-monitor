@@ -53,7 +53,45 @@ export async function updateWorkspace(workspaceId: string, input: { name: string
 }
 
 export async function fetchWorkspaceMembers(workspaceId: string) {
-  return requestData<
-    Array<{ userPublicId: string; displayName: string | null; email: string; role: string; joinedAt: string }>
-  >(`/workspaces/${workspaceId}/members`, { workspaceId });
+  return requestData<WorkspaceMember[]>(`/workspaces/${workspaceId}/members`, { workspaceId });
+}
+
+export type WorkspaceMemberRole = 'owner' | 'admin' | 'member';
+
+export type WorkspaceMember = {
+  userPublicId: string;
+  displayName: string | null;
+  email: string;
+  role: WorkspaceMemberRole;
+  joinedAt: string;
+};
+
+export async function inviteWorkspaceMember(
+  workspaceId: string,
+  input: { email: string; role: Exclude<WorkspaceMemberRole, 'owner'> },
+) {
+  return requestData<WorkspaceMember>(`/workspaces/${workspaceId}/members`, {
+    method: 'POST',
+    body: input,
+    workspaceId,
+  });
+}
+
+export async function updateWorkspaceMemberRole(
+  workspaceId: string,
+  userPublicId: string,
+  role: WorkspaceMemberRole,
+) {
+  return requestData<WorkspaceMember>(`/workspaces/${workspaceId}/members/${userPublicId}`, {
+    method: 'PATCH',
+    body: { role },
+    workspaceId,
+  });
+}
+
+export async function removeWorkspaceMember(workspaceId: string, userPublicId: string) {
+  return requestData<{ userPublicId: string; removed: boolean }>(
+    `/workspaces/${workspaceId}/members/${userPublicId}`,
+    { method: 'DELETE', workspaceId },
+  );
 }
