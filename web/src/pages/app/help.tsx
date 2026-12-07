@@ -383,13 +383,13 @@ export function HelpPage() {
               <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[12.5px] leading-relaxed text-muted-foreground">
                 <li>准备一个能接收 POST 的地址（钉钉 / 企业微信机器人或自建服务）。</li>
                 <li>在「通知」页新建渠道，类型选 Webhook，填 URL；可填签名密钥，我们会用它在请求头 x-reviewmonitor-signature 里带上 HMAC-SHA256 签名，方便你方校验来源。</li>
-                <li>本地调试需要让 API 能访问内网地址：在 api 的 .env 里设 ALLOW_PRIVATE_WEBHOOKS=true。</li>
+                <li>本地调试需要允许内网地址：在 edge 的 .dev.vars 里设 ALLOW_PRIVATE_WEBHOOKS=true（生产必须为 false）。</li>
               </ol>
             </div>
             <div className="rounded-lg bg-muted/50 p-3.5">
               <p className="text-[12px] font-medium">规则</p>
               <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">
-                规则决定「什么事件推给哪些渠道」：事件类型有 新评论、评论更新、同步失败、凭据失效（同步失败与凭据失效不需要评分区间），可限定应用与渠道；评分区间留空表示不限。常用组合：差评提醒 = 新评论 + 1–2 星，告警群 = 同步失败 + 凭据失效。
+                规则决定「什么事件推给哪些渠道」：事件类型有 新评论、评论更新、同步失败、凭据失效、差评激增、每日摘要（同步失败与凭据失效不需要评分区间），可限定应用与渠道；评分区间留空表示不限。差评激增要填检测窗口（分钟）、触发条数与低星阈值，同一窗口只提醒一次；每日摘要按天汇总新增数、低星数、平均分、情感分布与高频主题，窗口建议填 1440。常用组合：差评提醒 = 新评论 + 1–2 星，告警群 = 同步失败 + 凭据失效 + 差评激增，日报群 = 每日摘要。
               </p>
             </div>
           </div>

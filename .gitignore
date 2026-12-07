@@ -8,3 +8,6 @@ coverage/
 mysql-data/
 
 *.tsbuildinfo
+
+# 本地代理工作树与配置
+.claude/

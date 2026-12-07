@@ -22,3 +22,17 @@ export const updateMemberRoleSchema = z
 export type CreateWorkspaceInput = z.infer<typeof createWorkspaceSchema>;
 export type UpdateWorkspaceInput = z.infer<typeof updateWorkspaceSchema>;
 export type InviteMemberInput = z.infer<typeof inviteMemberSchema>;
+
+export const AI_MODES = ['disabled', 'platform', 'byok'] as const;
+
+export const updateAiSettingsSchema = z
+  .object({
+    mode: z.enum(AI_MODES).optional(),
+    provider: z.string().trim().max(40).nullable().optional(),
+    model: z.string().trim().max(80).nullable().optional(),
+    /** 传 null 清空已保存的密钥；传字符串则覆盖。 */
+    apiKey: z.string().trim().min(8).max(500).nullable().optional(),
+  })
+  .strict();
+
+export type UpdateAiSettingsInput = z.infer<typeof updateAiSettingsSchema>;

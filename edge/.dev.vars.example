@@ -30,3 +30,6 @@ ALLOW_PRIVATE_WEBHOOKS=true
 # NOTIFY_MAX_REVIEW_AGE_DAYS=30
 # TASK_RETENTION_DAYS=30
 # TELEGRAM_API_BASE=https://api.telegram.org
+# 每日摘要的触发小时（UTC，0–23），默认 1 点（北京时间 9 点）。
+# DIGEST_HOUR_UTC=1
+# 与默认值的说明见 src/worker/config.ts；其余批量参数同名环境变量即可覆盖。

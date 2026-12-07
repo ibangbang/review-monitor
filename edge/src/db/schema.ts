@@ -556,3 +556,20 @@ export type NotificationRuleRow = typeof notificationRules.$inferSelect;
 export type NotificationOutboxRow = typeof notificationOutbox.$inferSelect;
 
 export const now = sql`CURRENT_TIMESTAMP`;
+
+export const workspaceAiSettings = sqliteTable(
+  'workspace_ai_settings',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    workspaceId: integer('workspace_id').notNull(),
+    mode: text('mode').notNull().default('disabled'),
+    provider: text('provider'),
+    model: text('model'),
+    apiKeyCiphertext: text('api_key_ciphertext'),
+    apiKeyKeyVersion: integer('api_key_key_version').notNull().default(1),
+    updatedByUserId: integer('updated_by_user_id'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [uniqueIndex('uk_workspace_ai_settings_workspace').on(table.workspaceId)],
+);

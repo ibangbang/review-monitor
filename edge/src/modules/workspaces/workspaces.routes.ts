@@ -5,15 +5,18 @@ import { authMiddleware } from '../auth/auth.middleware';
 import {
   createWorkspaceSchema,
   inviteMemberSchema,
+  updateAiSettingsSchema,
   updateMemberRoleSchema,
   updateWorkspaceSchema,
 } from './workspaces.schema';
 import {
   createWorkspace,
+  getAiSettings,
   inviteMember,
   listForUser,
   listMembers,
   removeMember,
+  updateAiSettings,
   updateMemberRole,
   updateWorkspace,
   workspaceDetail,
@@ -50,6 +53,17 @@ workspaceDetailRoutes.patch('/', async (c) => {
 workspaceDetailRoutes.get('/members', async (c) =>
   ok(c, await listMembers(c, c.get('workspace')!.id)),
 );
+
+workspaceDetailRoutes.get('/ai-settings', async (c) =>
+  ok(c, await getAiSettings(c, c.get('workspace')!.id)),
+);
+
+workspaceDetailRoutes.patch('/ai-settings', async (c) => {
+  requireWorkspaceRole(c, ['owner', 'admin']);
+  const dto = await parseBody(c, updateAiSettingsSchema);
+  const user = c.get('user')!;
+  return ok(c, await updateAiSettings(c, c.get('workspace')!.id, user.id, dto));
+});
 
 workspaceDetailRoutes.post('/members', async (c) => {
   requireWorkspaceRole(c, ['owner', 'admin']);

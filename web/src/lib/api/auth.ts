@@ -104,3 +104,28 @@ export async function removeWorkspaceMember(workspaceId: string, userPublicId: s
     { method: 'DELETE', workspaceId },
   );
 }
+
+export type AiMode = 'disabled' | 'platform' | 'byok';
+
+export type WorkspaceAiSettings = {
+  mode: AiMode;
+  provider: string | null;
+  model: string | null;
+  hasApiKey: boolean;
+  updatedAt: string | null;
+};
+
+export function fetchAiSettings(workspaceId: string) {
+  return requestData<WorkspaceAiSettings>(`/workspaces/${workspaceId}/ai-settings`, { workspaceId });
+}
+
+export function updateAiSettings(
+  workspaceId: string,
+  input: { mode?: AiMode; provider?: string | null; model?: string | null; apiKey?: string | null },
+) {
+  return requestData<WorkspaceAiSettings>(`/workspaces/${workspaceId}/ai-settings`, {
+    method: 'PATCH',
+    body: input,
+    workspaceId,
+  });
+}

@@ -248,6 +248,31 @@ Web 面向工作区用户，Dash 面向平台管理员，两者身份与数据�
 - Web：`web/src/components/common/sentiment.tsx`（`SENTIMENT_LABELS`/`SENTIMENT_TONES`/`TOPIC_LABELS`/`SentimentBadge`/`TopicChips`）；评论列表行内展示 + 「全部情感」筛选；详情页「情感与主题」卡；分析页「评论情感」「常见主题」两卡（主题点击跳 `/app/reviews?topic=`）。
 - 换算法或换模型后要把 `analysis_version` 更新并批量重跑（把 `analyzed_at` 置 NULL 或按 version 过滤），否则新旧结果会混在一起。
 
+## 评论告警（差评激增 / 每日摘要）
+
+- 事件类型在 edge 侧扩到 6 个：`review.created`、`review.updated`、`review.spike`、`review.digest`、`sync.failed`、`auth.invalid`（`edge/src/modules/notifications/notifications.schema.ts` 的 `EVENT_TYPES`，Web 的 `EVENT_TYPE_LABELS` 必须同步）。
+- 规则表加了两列（迁移 `edge/migrations/0003_alert_rules.sql`）：`window_minutes`（spike 是检测窗口、digest 是统计窗口，默认 5–10080）、`threshold_count`（spike 触发条数，1–1000）。`notification_rules.event_type` 仍是自由文本，新增事件不需要改表。
+- 检测在 Worker tick 里：`edge/src/worker/alerts.ts` 的 `detectAndQueueAlerts(db, {digestHourUtc}, now)`，在采集/通知阶段之后、`analyzePendingReviews` 之前调用（`tick.ts`）。
+  - `review.spike`：按「工作区 × 应用 × 规则」查窗口内 `rating <= maxRating` 的新评论数，≥ `threshold_count` 才入队；每个窗口桶（`windowStart`）只入队一次，去重键 `spike:<ruleId>:<applicationId>:<windowStart>`，不会每分钟重复轰炸。
+  - `review.digest`：只有在 `digestHourUtc`（env `DIGEST_HOUR_UTC`，默认 1）那一小时才跑，统计窗口内新增数、低星数、均分、情感分布与前 3 个主题，每天一条，去重键 `digest:<ruleId>:<YYYY-MM-DD>`。
+  - 入队走 `notification_outbox`（`buildAlertOutbox` 生成 title/message/fields），payload 字段与 `review.created` 批次消息同构，发送器无需改动。
+- 前端：通知页「新增规则」弹窗按事件类型切换表单——`review.spike` 显示「检测窗口 / 触发条数 / 低星阈值」，`review.digest` 显示「统计窗口（分钟，1440=1 天）」，其余事件仍然是评分区间；快捷模板已加「差评激增」「每日摘要」。
+
+## 评论批量处理与 CSV 导出
+
+- `PATCH /reviews/bulk-status`（body `{ids: string[], status}`，最多 200 条）：按工作区校验后返回 `{updated, missing}`，缺失的公开 ID 不报错只回列；每条变更都写 `review_events`（`status_changed`，`new_values.bulk = true`）。前端评论列表加了勾选列 + 「已选 N 条 → 批量标记」工具条，翻页/换筛选会自动清空勾选。
+- `GET /reviews/export`：按与列表相同的筛选（`sentiment`/`topic`/`rating`/`applicationId`/`keyword`/时间…）导出 CSV，最多 5000 行，带 UTF-8 BOM、`Content-Disposition: attachment; filename="reviews-YYYYMMDD.csv"`；单元格以 `= + - @` 开头时前置单引号，防止 Excel 公式注入。主题导出为中文标签。前端用 `requestBlob()`（`web/src/lib/api/client.ts`）拿 blob 再 `URL.createObjectURL` 下载——**不要用 `<a href>` 直链**，`X-Workspace-Id` 头带不过去。
+- `reviewsRoutes` 里 `/export`、`/countries` 必须注册在 `/:id` 之前，否则会被当成评论 ID。
+
+## AI 配置入口（尚未接入模型）
+
+用户决定「先不做 AI」，但保留两种未来接入方式的配置位：**平台托管**（`mode='platform'`）与**用户自带 Key**（`mode='byok'`）。当前只有配置面，没有任何外部模型调用——评论情感/主题仍走本地 `heuristic` 分析器。
+
+- 表 `workspace_ai_settings`（迁移 `edge/migrations/0004_workspace_ai_settings.sql`）：`workspace_id` 唯一 + `mode`（`disabled|platform|byok`）+ `provider`/`model` + `api_key_ciphertext`/`api_key_key_version`（AES-GCM，格式同为 `v1.<iv>.<tag>.<ct>`）+ `updated_by_user_id`。
+- 接口：`GET /workspaces/:id/ai-settings`（成员可读）、`PATCH /workspaces/:id/ai-settings`（仅 owner/admin），响应只有 `{mode, provider, model, hasApiKey, updatedAt}`，**任何情况下都不回传 key 明文**；`apiKey: null` 表示清除，字符串表示覆盖，省略表示保持不变。
+- Web：工作区设置页「AI 分析」卡（`web/src/pages/app/settings-workspace.tsx`），三档分段控件 + byok 时的服务商/模型/Key 表单 + 「清除已保存的 Key」。
+- 接入真实模型时：新增 `ReviewAnalyzer` 实现读取这张表，`heuristicAnalyzer` 保留为无配置时的兜底。
+
 ## Adapter 契约
 
 ```ts

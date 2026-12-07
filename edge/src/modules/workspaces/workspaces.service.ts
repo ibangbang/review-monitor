@@ -1,8 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { workspaceMembers, workspaces, users } from '../../db/schema';
+import { CredentialCrypto } from '../../lib/crypto';
 import { DomainError } from '../../lib/errors';
 import type { AppContext } from '../../lib/http';
 import { newPublicId } from '../../lib/ids';
+import type { UpdateAiSettingsInput } from './workspaces.schema';
 import { nowIso } from '../../lib/time';
 import {
   assertRemovalAllowed,
@@ -308,4 +310,98 @@ async function countOwners(c: AppContext, workspaceId: number): Promise<number> 
       ),
     );
   return owners.length;
+}
+
+const AI_MODE_FALLBACK = 'disabled';
+
+export interface PublicAiSettings {
+  mode: string;
+  provider: string | null;
+  model: string | null;
+  hasApiKey: boolean;
+  updatedAt: string | null;
+}
+
+interface AiSettingsRow {
+  mode: string;
+  provider: string | null;
+  model: string | null;
+  api_key_ciphertext: string | null;
+  updated_at: string;
+}
+
+function toPublicAiSettings(row: AiSettingsRow | null): PublicAiSettings {
+  if (!row) {
+    return { mode: AI_MODE_FALLBACK, provider: null, model: null, hasApiKey: false, updatedAt: null };
+  }
+  return {
+    mode: row.mode,
+    provider: row.provider,
+    model: row.model,
+    hasApiKey: Boolean(row.api_key_ciphertext),
+    updatedAt: row.updated_at,
+  };
+}
+
+/** AI 配置只存设置与加密后的密钥，从不回传明文；实际模型调用尚未接入。 */
+export async function getAiSettings(c: AppContext, workspaceId: number): Promise<PublicAiSettings> {
+  const row = await c.env.DB.prepare(
+    `SELECT mode, provider, model, api_key_ciphertext, updated_at
+       FROM workspace_ai_settings WHERE workspace_id = ?`,
+  )
+    .bind(workspaceId)
+    .first<AiSettingsRow>();
+  return toPublicAiSettings(row);
+}
+
+export async function updateAiSettings(
+  c: AppContext,
+  workspaceId: number,
+  actorUserId: number,
+  input: UpdateAiSettingsInput,
+): Promise<PublicAiSettings> {
+  const existing = await c.env.DB.prepare(
+    `SELECT mode, provider, model, api_key_ciphertext, updated_at
+       FROM workspace_ai_settings WHERE workspace_id = ?`,
+  )
+    .bind(workspaceId)
+    .first<AiSettingsRow>();
+
+  let ciphertext: string | null | undefined;
+  if (input.apiKey === null) ciphertext = null;
+  else if (typeof input.apiKey === 'string') {
+    const version = Number.isFinite(Number(c.env.CREDENTIAL_KEY_VERSION))
+      ? Number(c.env.CREDENTIAL_KEY_VERSION)
+      : 1;
+    const crypto = await CredentialCrypto.create(c.env.CREDENTIAL_ENCRYPTION_KEY, version);
+    ciphertext = await crypto.encrypt(input.apiKey);
+  }
+
+  const now = nowIso();
+  const mode = input.mode ?? existing?.mode ?? AI_MODE_FALLBACK;
+  const provider = input.provider !== undefined ? input.provider : (existing?.provider ?? null);
+  const model = input.model !== undefined ? input.model : (existing?.model ?? null);
+  const apiKeyCiphertext = ciphertext !== undefined ? ciphertext : (existing?.api_key_ciphertext ?? null);
+
+  if (!existing) {
+    await c.env.DB.prepare(
+      `INSERT INTO workspace_ai_settings
+         (workspace_id, mode, provider, model, api_key_ciphertext, api_key_key_version,
+          updated_by_user_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(workspaceId, mode, provider, model, apiKeyCiphertext, 1, actorUserId, now, now)
+      .run();
+  } else {
+    await c.env.DB.prepare(
+      `UPDATE workspace_ai_settings
+          SET mode = ?, provider = ?, model = ?, api_key_ciphertext = ?,
+              updated_by_user_id = ?, updated_at = ?
+        WHERE workspace_id = ?`,
+    )
+      .bind(mode, provider, model, apiKeyCiphertext, actorUserId, now, workspaceId)
+      .run();
+  }
+
+  return getAiSettings(c, workspaceId);
 }

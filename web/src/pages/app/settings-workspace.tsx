@@ -3,22 +3,27 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useActiveWorkspace, useCanManage, useSession } from '@/store/session';
 import {
+  fetchAiSettings,
   fetchWorkspace,
   fetchWorkspaceMembers,
   inviteWorkspaceMember,
   removeWorkspaceMember,
+  updateAiSettings,
   updateWorkspace,
   updateWorkspaceMemberRole,
+  type AiMode,
   type WorkspaceMember,
   type WorkspaceMemberRole,
 } from '@/lib/api/auth';
 import { qk } from '@/lib/queryKeys';
 import { PageHeader, SectionCard, LoadingBlock, ErrorBlock } from '@/components/common/page';
+import { FieldError } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SegmentedGroup, SegmentedItem } from '@/components/ui/segmented';
 import { Table, THead, TBody, TR, TH, TD } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { formatDate } from '@/lib/utils';
@@ -40,6 +45,11 @@ export function SettingsWorkspacePage() {
   const [inviteRole, setInviteRole] = useState<'admin' | 'member'>('member');
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [memberError, setMemberError] = useState<string | null>(null);
+  const [aiMode, setAiMode] = useState<AiMode>('disabled');
+  const [aiProvider, setAiProvider] = useState('openai');
+  const [aiModel, setAiModel] = useState('gpt-4o-mini');
+  const [aiKey, setAiKey] = useState('');
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const detailQuery = useQuery({
     queryKey: qk.workspace(workspaceId ?? ''),
@@ -53,9 +63,22 @@ export function SettingsWorkspacePage() {
     enabled: Boolean(workspaceId),
   });
 
+  const aiQuery = useQuery({
+    queryKey: ['workspace-ai-settings', workspaceId],
+    queryFn: () => fetchAiSettings(workspaceId as string),
+    enabled: Boolean(workspaceId),
+  });
+
   useEffect(() => {
     if (detailQuery.data) setName(detailQuery.data.name);
   }, [detailQuery.data]);
+
+  useEffect(() => {
+    if (!aiQuery.data) return;
+    setAiMode(aiQuery.data.mode);
+    if (aiQuery.data.provider) setAiProvider(aiQuery.data.provider);
+    if (aiQuery.data.model) setAiModel(aiQuery.data.model);
+  }, [aiQuery.data]);
 
   const refreshMembers = () => {
     queryClient.invalidateQueries({ queryKey: qk.members(workspaceId ?? '') });
@@ -71,6 +94,33 @@ export function SettingsWorkspacePage() {
       toast.push('success', '工作区名称已更新');
     },
     onError: (cause: unknown) => setError(cause instanceof Error ? cause.message : '保存失败'),
+  });
+
+  const aiMutation = useMutation({
+    mutationFn: () =>
+      updateAiSettings(workspaceId as string, {
+        mode: aiMode,
+        provider: aiMode === 'byok' ? aiProvider : null,
+        model: aiMode === 'byok' ? aiModel.trim() : null,
+        // 留空表示不修改已保存的密钥。
+        ...(aiKey.trim() ? { apiKey: aiKey.trim() } : {}),
+      }),
+    onSuccess: () => {
+      setAiKey('');
+      setAiError(null);
+      queryClient.invalidateQueries({ queryKey: ['workspace-ai-settings', workspaceId] });
+      toast.push('success', 'AI 设置已保存');
+    },
+    onError: (cause: unknown) => setAiError(cause instanceof Error ? cause.message : '保存失败'),
+  });
+
+  const clearAiKeyMutation = useMutation({
+    mutationFn: () => updateAiSettings(workspaceId as string, { apiKey: null }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-ai-settings', workspaceId] });
+      toast.push('success', '已清除保存的密钥');
+    },
+    onError: (cause: unknown) => setAiError(cause instanceof Error ? cause.message : '清除失败'),
   });
 
   const inviteMutation = useMutation({
@@ -275,6 +325,105 @@ export function SettingsWorkspacePage() {
                 </TBody>
               </Table>
             </>
+          )}
+        </SectionCard>
+
+        <SectionCard
+          title="AI 分析"
+          description="为后续接入模型能力预留配置。当前评论情感与主题由内置规则引擎完成，不依赖外部服务。"
+        >
+          {aiQuery.isError ? (
+            <ErrorBlock message="AI 设置加载失败" onRetry={() => aiQuery.refetch()} />
+          ) : aiQuery.isLoading ? (
+            <LoadingBlock rows={3} />
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <Label hint="仅拥有者与管理员可修改">使用方式</Label>
+                <SegmentedGroup className="w-full sm:w-auto">
+                  <SegmentedItem active={aiMode === 'disabled'} onClick={() => setAiMode('disabled')}>
+                    未启用
+                  </SegmentedItem>
+                  <SegmentedItem active={aiMode === 'platform'} onClick={() => setAiMode('platform')}>
+                    平台托管
+                  </SegmentedItem>
+                  <SegmentedItem active={aiMode === 'byok'} onClick={() => setAiMode('byok')}>
+                    自带 Key
+                  </SegmentedItem>
+                </SegmentedGroup>
+                <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+                  {aiMode === 'disabled'
+                    ? '不使用任何模型能力，评论分析保持本地规则引擎。'
+                    : aiMode === 'platform'
+                      ? '由平台统一提供模型调用额度，接入后开放（当前仅保存设置）。'
+                      : '使用你自己在服务商申请的 API Key，密钥加密存储，保存后不再回传明文。'}
+                </p>
+              </div>
+
+              {aiMode === 'byok' ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="ai-provider">服务商</Label>
+                    <Select id="ai-provider" value={aiProvider} onChange={(event) => setAiProvider(event.target.value)}>
+                      <option value="openai">OpenAI</option>
+                      <option value="anthropic">Anthropic</option>
+                      <option value="azure-openai">Azure OpenAI</option>
+                      <option value="custom">自定义（兼容 OpenAI 协议）</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="ai-model">模型</Label>
+                    <Input
+                      id="ai-model"
+                      value={aiModel}
+                      onChange={(event) => setAiModel(event.target.value)}
+                      placeholder="gpt-4o-mini"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label htmlFor="ai-key" hint={aiQuery.data?.hasApiKey ? '已保存，留空则不修改' : '仅保存密文'}>
+                      API Key
+                    </Label>
+                    <Input
+                      id="ai-key"
+                      type="password"
+                      value={aiKey}
+                      onChange={(event) => setAiKey(event.target.value)}
+                      placeholder={aiQuery.data?.hasApiKey ? '••••••••（已保存）' : '粘贴服务商 API Key'}
+                      autoComplete="off"
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {aiQuery.data?.hasApiKey ? (
+                <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2 text-[12px]">
+                  <span className="text-muted-foreground">已保存一个加密的 API Key</span>
+                  {canManage ? (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      loading={clearAiKeyMutation.isPending}
+                      onClick={() => clearAiKeyMutation.mutate()}
+                    >
+                      清除
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <FieldError message={aiError ?? undefined} />
+
+              {canManage ? (
+                <div className="flex justify-end">
+                  <Button size="sm" loading={aiMutation.isPending} onClick={() => aiMutation.mutate()}>
+                    保存设置
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-[11.5px] text-muted-foreground">你没有修改 AI 设置的权限。</p>
+              )}
+            </div>
           )}
         </SectionCard>
       </div>
