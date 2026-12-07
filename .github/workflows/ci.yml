@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.project }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: edge
+            test: true
+            build: pnpm exec wrangler deploy --dry-run --outdir=dist
+          - project: api
+            test: true
+            build: pnpm build
+          - project: cloudworker
+            test: true
+            build: pnpm build
+          - project: web
+            test: false
+            build: pnpm build
+          - project: dash
+            test: false
+            build: pnpm build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ${{ matrix.project }}/pnpm-lock.yaml
+      - name: Install
+        working-directory: ${{ matrix.project }}
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        working-directory: ${{ matrix.project }}
+        run: pnpm typecheck
+      - name: Test
+        if: matrix.test
+        working-directory: ${{ matrix.project }}
+        run: pnpm test
+      - name: Build
+        working-directory: ${{ matrix.project }}
+        run: ${{ matrix.build }}

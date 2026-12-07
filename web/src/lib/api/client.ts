@@ -18,7 +18,9 @@ export class ApiError extends Error {
   }
 }
 
-const BASE_URL = '/api/v1';
+// 默认同域走 /api/v1（Vite dev 与同域反代都适用）；跨域部署时用
+// VITE_API_BASE 指定完整地址，例如 https://api.example.com/api/v1。
+const BASE_URL = ((import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/+$/, '') || '/api/v1');
 
 type RequestOptions = {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -95,10 +97,14 @@ export async function requestList<T>(
   path: string,
   options: RequestOptions & { page?: number; pageSize?: number } = {},
 ): Promise<ListResult<T>> {
-  const { page, pageSize, query, ...rest } = options;
+  const { page, pageSize, query, method, body, workspaceId, ...rest } = options;
+  // 其余平铺字段（applicationId / status / keyword / sort…）都是查询参数，必须落到 query 上，
+  // 否则筛选条件根本不会发到服务端（曾经导致评论列表「选了应用还是全部数据」）。
   const response = await request<T[]>(path, {
-    ...rest,
-    query: { ...query, page, pageSize },
+    method,
+    body,
+    workspaceId,
+    query: { ...(rest as Record<string, string | number | boolean | null | undefined>), ...query, page, pageSize },
   });
   const data = Array.isArray(response.data) ? response.data : [];
   return {
@@ -107,4 +113,49 @@ export async function requestList<T>(
     page: response.meta.page ?? page ?? 1,
     pageSize: response.meta.pageSize ?? pageSize ?? 20,
   };
+}
+
+/**
+ * 二进制下载（CSV 导出）。响应不是 JSON 信封，所以单独走一条通道，
+ * 仍然复用 401 广播与错误体解析。
+ */
+export async function requestBlob(
+  path: string,
+  options: { workspaceId?: string | null; query?: Record<string, string | number | boolean | null | undefined> } = {},
+): Promise<{ blob: Blob; filename: string }> {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    if (value === undefined || value === null || value === '') continue;
+    search.set(key, String(value));
+  }
+  const queryString = search.toString();
+  const headers: Record<string, string> = {};
+  if (options.workspaceId) headers['X-Workspace-Id'] = options.workspaceId;
+
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}${path}${queryString ? `?${queryString}` : ''}`, {
+      headers,
+      credentials: 'include',
+    });
+  } catch {
+    throw new ApiError(0, { code: 'NETWORK_ERROR', message: '网络异常，请检查 API 服务是否运行' });
+  }
+  if (response.status === 401) {
+    window.dispatchEvent(new CustomEvent('reviewmonitor:unauthorized'));
+  }
+  if (!response.ok) {
+    const text = await response.text();
+    let error: ApiErrorPayload = { code: 'REQUEST_FAILED', message: `导出失败（${response.status}）` };
+    try {
+      const payload = JSON.parse(text) as { error?: ApiErrorPayload };
+      if (payload.error) error = payload.error;
+    } catch {
+      // 非 JSON 错误体，用默认文案
+    }
+    throw new ApiError(response.status, error);
+  }
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const match = /filename="?([^";]+)"?/.exec(disposition);
+  return { blob: await response.blob(), filename: match?.[1] ?? 'reviews.csv' };
 }

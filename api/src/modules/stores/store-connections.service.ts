@@ -83,6 +83,12 @@ export class StoreConnectionsService {
     return this.toPublic(connection, 0);
   }
 
+  async detail(workspaceId: string, publicId: string): Promise<PublicStoreConnection> {
+    const connection = await this.find(workspaceId, publicId);
+    const counts = await this.boundAppCounts(workspaceId);
+    return this.toPublic(connection, counts.get(connection.id) ?? 0);
+  }
+
   async update(
     workspaceId: string,
     publicId: string,
@@ -196,6 +202,7 @@ export class StoreConnectionsService {
       .addSelect('COUNT(*)', 'count')
       .where('sa.workspace_id = :workspaceId', { workspaceId })
       .andWhere('sa.store_connection_id IS NOT NULL')
+      .andWhere('sa.status != :disabledStatus', { disabledStatus: 'disabled' })
       .groupBy('sa.store_connection_id')
       .getRawMany<{ connectionId: string; count: string }>();
     return new Map(rows.map((row) => [String(row.connectionId), Number(row.count)]));

@@ -2,8 +2,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Link, useNavigate } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
-import { register as registerAccount } from '@/lib/api/auth';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { fetchAuthCapabilities, register as registerAccount } from '@/lib/api/auth';
 import { ApiError } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,6 +26,13 @@ export function RegisterPage() {
     defaultValues: { displayName: '', email: '', password: '', workspaceName: '' },
   });
 
+  const capabilitiesQuery = useQuery({
+    queryKey: ['auth', 'capabilities'],
+    queryFn: fetchAuthCapabilities,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
   const mutation = useMutation({
     mutationFn: registerAccount,
     onSuccess: () => navigate('/app/overview', { replace: true }),
@@ -33,13 +40,34 @@ export function RegisterPage() {
 
   const error = mutation.error instanceof ApiError ? mutation.error.message : null;
 
+  if (capabilitiesQuery.data?.registrationEnabled === false) {
+    return (
+      <AuthLayout
+        title="暂未开放注册"
+        description="当前实例由管理员统一开通账号。"
+        footer={
+          <Link to="/login" className="font-medium text-primary hover:underline">
+            返回登录
+          </Link>
+        }
+      >
+        <div className="space-y-4 text-sm text-muted-foreground">
+          <p>这个部署没有开放自助注册。请联系平台管理员为你创建账号，开通后再回来登录。</p>
+          <Link to="/login" className="font-medium text-primary hover:underline">
+            已有账号，去登录
+          </Link>
+        </div>
+      </AuthLayout>
+    );
+  }
+
   return (
     <AuthLayout
       title="创建账号"
-      description="几分钟内完成应用接入与评价监控。"
+      description="几分钟内完成应用接入与评论监控。"
       footer={
         <>
-          已有账号？{' '}
+          已有账号？{''}
           <Link to="/login" className="font-medium text-primary hover:underline">
             直接登录
           </Link>
@@ -70,12 +98,12 @@ export function RegisterPage() {
           </Label>
           <Input id="workspaceName" placeholder="默认使用你的称呼" {...form.register('workspaceName')} />
         </div>
-        {error ? <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p> : null}
-        <Button type="submit" className="w-full" loading={mutation.isPending}>
+        {error ? <p className="rounded-md bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{error}</p> : null}
+        <Button type="submit" size="sm" className="w-full" loading={mutation.isPending}>
           注册并进入
         </Button>
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          注册即表示你同意平台仅通过官方商店接口采集评价，并将凭据以 AES-256-GCM 加密存储。
+          注册即表示你同意平台仅通过官方商店接口采集评论，并将凭据以 AES-256-GCM 加密存储。
         </p>
       </form>
     </AuthLayout>

@@ -51,17 +51,34 @@ export type SyncConfig = {
 export type PublicStoreApp = {
   id: string;
   applicationId: string;
+  application?: { id: string; name: string; iconUrl: string | null } | null;
   storeType: StoreType;
   externalAppId: string;
   countryCode: string;
   storeUrl: string | null;
   displayName: string | null;
   iconUrl: string | null;
-  status: 'active' | 'paused' | 'archived';
+  status: 'active' | 'paused' | 'disabled';
+  /** 商店公开页展示的评分与评分人数（由 cloudworker 采集 App Store / Play 页面得到） */
+  officialRating: number | null;
+  officialRatingCount: number | null;
+  officialRatingUpdatedAt: string | null;
   connection: { id: string; name: string; status: string } | null;
   sync: SyncConfig | null;
   reviewCount?: number;
   lastReviewAt?: string | null;
+};
+
+/** 应用在一个商店的上架配置：一个应用可以有多个商店，各自配置 ID / 商店页 / 商店里的应用名。 */
+export type ApplicationStore = {
+  id: string;
+  storeType: StoreType;
+  externalAppId: string;
+  displayName: string | null;
+  storeUrl: string | null;
+  status: 'active' | 'disabled';
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type PublicApplication = {
@@ -70,6 +87,8 @@ export type PublicApplication = {
   iconUrl: string | null;
   bundleId: string | null;
   packageName: string | null;
+  /** 该应用已配置的商店（一个应用可以有多个）。 */
+  stores: ApplicationStore[];
   description: string | null;
   status: 'active' | 'archived';
   createdAt: string;
@@ -78,7 +97,11 @@ export type PublicApplication = {
   lastSyncedAt: string | null;
   reviewCount: number;
   newReviews7d: number;
+  /** 本地已采集评论的平均分 */
   averageRating: number | null;
+  /** 商店官方评分（多商店按评分人数加权） */
+  officialRating: number | null;
+  officialRatingCount: number | null;
   storeApps?: PublicStoreApp[];
 };
 
@@ -107,6 +130,43 @@ export type Review = {
   externalReviewId: string;
   application: { id: string; name: string; iconUrl: string | null };
   storeApp: { id: string; externalAppId: string; storeUrl: string | null; displayName: string | null };
+  /** 分析结果：未分析时为 null / 空数组。 */
+  sentiment: ReviewSentiment | null;
+  sentimentScore: number | null;
+  topics: ReviewTopic[];
+};
+
+export type ReviewSentiment = 'positive' | 'neutral' | 'negative';
+
+export type ReviewTopic =
+  | 'bugs'
+  | 'performance'
+  | 'ui'
+  | 'features'
+  | 'pricing'
+  | 'ads'
+  | 'support'
+  | 'account'
+  | 'content'
+  | 'other';
+
+export type SentimentAnalytics = {
+  asOf: string;
+  range: { from: string; to: string };
+  scope: { applicationId: string | null };
+  totals: {
+    total: number;
+    analyzed: number;
+    unanalyzed: number;
+    positive: number;
+    neutral: number;
+    negative: number;
+    positiveRatio: number | null;
+    neutralRatio: number | null;
+    negativeRatio: number | null;
+  };
+  buckets: { sentiment: ReviewSentiment; reviewCount: number; ratio: number | null }[];
+  topics: { topic: ReviewTopic; count: number; negativeCount: number }[];
 };
 
 export type ReviewEvent = {
@@ -131,9 +191,11 @@ export type ReviewDetail = Review & {
   notes: ReviewNote[];
 };
 
+export type ChannelType = 'telegram' | 'webhook' | 'feishu';
+
 export type NotificationChannel = {
   id: string;
-  channelType: 'telegram' | 'webhook';
+  channelType: ChannelType;
   name: string;
   enabled: boolean;
   configPreview: Record<string, unknown>;
@@ -149,6 +211,8 @@ export type NotificationRule = {
   maxRating: number | null;
   applicationIds: string[] | null;
   channelIds: string[] | null;
+  windowMinutes: number | null;
+  thresholdCount: number | null;
   enabled: boolean;
   createdAt: string;
 };
@@ -177,7 +241,8 @@ export type AnalyticsOverview = {
     previousReviewCount: number;
     changePercent: number | null;
     lowRatingCount: number;
-    lowRatingRatio: number;
+    /** 评论数为 0 时为 null（后端不算比例） */
+    lowRatingRatio: number | null;
     averageRating: number | null;
     pendingCount: number;
     applicationCount: number;
@@ -196,7 +261,8 @@ export type TrendPoint = {
 export type DistributionBucket = {
   rating: number;
   reviewCount: number;
-  ratio: number;
+  /** 分布总数为 0 时为 null */
+  ratio: number | null;
 };
 
 export type ApplicationComparison = {

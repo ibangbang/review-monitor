@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+dist/
+coverage/
+*.log
+
+# 一次性生成的线上密钥备份（不要提交）
+.prod-secrets.local

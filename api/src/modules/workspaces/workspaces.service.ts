@@ -9,7 +9,15 @@ import {
   Workspace,
   WorkspaceMember,
 } from '../../database/entities';
-import { CreateWorkspaceDto, UpdateWorkspaceDto } from './workspaces.dto';
+import { CreateWorkspaceDto, InviteMemberDto, UpdateWorkspaceDto } from './workspaces.dto';
+import {
+  assertRemovalAllowed,
+  assertRoleChangeAllowed,
+  canManageMembers,
+  type MemberRole,
+} from './workspace-member.rules';
+
+type MemberActor = { userId: string; role: string };
 
 @Injectable()
 export class WorkspacesService {
@@ -124,5 +132,105 @@ export class WorkspacesService {
         joinedAt: member.joinedAt,
       };
     });
+  }
+
+  async inviteMember(workspaceId: string, actor: MemberActor, dto: InviteMemberDto) {
+    if (!canManageMembers(actor.role)) {
+      throw DomainException.forbidden('WORKSPACE_ROLE_REQUIRED', '只有拥有者或管理员可以邀请成员');
+    }
+    const email = dto.email.trim().toLowerCase();
+    const user = await this.users.findOne({ where: { email } });
+    if (!user || user.status !== 'active') {
+      throw DomainException.notFound('USER_NOT_FOUND', '该邮箱尚未注册 ReviewMonitor');
+    }
+
+    const existing = await this.members.findOne({ where: { workspaceId, userId: user.id } });
+    if (existing?.status === 'active') {
+      throw DomainException.conflict('MEMBER_ALREADY_EXISTS', '该用户已经是工作区成员');
+    }
+
+    const member = existing ?? this.members.create({ workspaceId, userId: user.id });
+    member.role = dto.role;
+    member.status = 'active';
+    member.joinedAt = new Date();
+    await this.members.save(member);
+
+    return {
+      userPublicId: user.publicId,
+      email: user.email,
+      displayName: user.displayName,
+      role: member.role,
+      joinedAt: member.joinedAt,
+    };
+  }
+
+  async updateMemberRole(
+    workspaceId: string,
+    actor: MemberActor,
+    userPublicId: string,
+    role: MemberRole,
+  ) {
+    if (!canManageMembers(actor.role)) {
+      throw DomainException.forbidden('WORKSPACE_ROLE_REQUIRED', '只有拥有者或管理员可以修改角色');
+    }
+    const { user, member } = await this.requireMember(workspaceId, userPublicId);
+    if ((role === 'owner' || member.role === 'owner') && actor.role !== 'owner') {
+      throw DomainException.forbidden('OWNER_ROLE_REQUIRED', '只有拥有者可以授予或移除拥有者角色');
+    }
+    const ownerCount = await this.countOwners(workspaceId);
+    assertRoleChangeAllowed({
+      actorId: actor.userId,
+      targetId: user.id,
+      targetRole: member.role,
+      nextRole: role,
+      ownerCount,
+    });
+    member.role = role;
+    await this.members.save(member);
+    return {
+      userPublicId: user.publicId,
+      email: user.email,
+      displayName: user.displayName,
+      role: member.role,
+      joinedAt: member.joinedAt,
+    };
+  }
+
+  async removeMember(workspaceId: string, actor: MemberActor, userPublicId: string) {
+    if (!canManageMembers(actor.role)) {
+      throw DomainException.forbidden('WORKSPACE_ROLE_REQUIRED', '只有拥有者或管理员可以移除成员');
+    }
+    const { user, member } = await this.requireMember(workspaceId, userPublicId);
+    if (member.role === 'owner' && actor.role !== 'owner') {
+      throw DomainException.forbidden('OWNER_ROLE_REQUIRED', '只有拥有者可以移除拥有者');
+    }
+    const ownerCount = await this.countOwners(workspaceId);
+    assertRemovalAllowed({
+      actorId: actor.userId,
+      targetId: user.id,
+      targetRole: member.role,
+      ownerCount,
+    });
+    member.status = 'disabled';
+    await this.members.save(member);
+    return { userPublicId: user.publicId, removed: true };
+  }
+
+  private async requireMember(workspaceId: string, userPublicId: string) {
+    const user = await this.users.findOne({ where: { publicId: userPublicId } });
+    if (!user) {
+      throw DomainException.notFound('USER_NOT_FOUND', '用户不存在');
+    }
+    const member = await this.members.findOne({
+      where: { workspaceId, userId: user.id, status: 'active' },
+    });
+    if (!member) {
+      throw DomainException.notFound('MEMBER_NOT_FOUND', '该用户不是工作区成员');
+    }
+    return { user, member };
+  }
+
+  private countOwners(workspaceId: string) {
+    return this.members.count({ where: { workspaceId, role: 'owner', status: 'active' } });
   }
 }

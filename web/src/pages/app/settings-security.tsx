@@ -27,9 +27,12 @@ export function SettingsSecurityPage() {
 
   return (
     <div>
-      <PageHeader title="安全设置" description="登录会话与凭据安全说明。" />
+      <PageHeader
+        title="安全设置"
+        description="登录会话与凭据安全说明。"
+      />
 
-      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
         <SectionCard title="登录会话" description="Web 端使用 HttpOnly Cookie 维持会话，刷新令牌自动轮换。">
           <dl className="space-y-3">
             <InfoRow label="当前账号">{user?.email ?? '—'}</InfoRow>
@@ -39,8 +42,14 @@ export function SettingsSecurityPage() {
             <InfoRow label="跨站防护">写操作校验 Origin 白名单，Cookie 为 SameSite=Lax</InfoRow>
           </dl>
           <div className="mt-5 flex items-center gap-2 border-t pt-4">
-            <Button variant="destructive" loading={logoutMutation.isPending} onClick={() => logoutMutation.mutate()}>
-              <LogOut className="h-4 w-4" />
+            <Button
+              size="sm"
+              variant="outline"
+              loading={logoutMutation.isPending}
+              className="border-destructive/30 text-destructive hover:bg-destructive/[0.06] hover:text-destructive"
+              onClick={() => logoutMutation.mutate()}
+            >
+              <LogOut />
               退出登录
             </Button>
             <span className="text-[11px] text-muted-foreground">退出后当前浏览器会话立即失效。</span>
@@ -55,7 +64,7 @@ export function SettingsSecurityPage() {
             <InfoRow label="日志策略">错误与日志中自动过滤密钥、令牌与密文</InfoRow>
             <InfoRow label="联网方式">仅调用 App Store Connect / Google Play / 华为应用市场官方接口</InfoRow>
           </dl>
-          <p className="mt-4 flex items-start gap-2 rounded-lg bg-muted/60 p-3 text-[11px] text-muted-foreground">
+          <p className="mt-4 flex items-start gap-2 rounded-md bg-muted/60 p-3 text-[11px] text-muted-foreground">
             <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             如需更换账号密码或重置凭据，请联系工作区拥有者或平台管理员处理。
           </p>

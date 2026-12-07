@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
 import { useActiveWorkspace } from '@/store/session';
 import { createApplication } from '@/lib/api/applications';
 import { PageHeader, SectionCard } from '@/components/common/page';
@@ -9,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
 import { Label, FieldError } from '@/components/ui/label';
 import { useToast } from '@/components/ui/toast';
-import { Link } from 'react-router-dom';
 
 export function ApplicationNewPage() {
   const workspace = useActiveWorkspace();
@@ -17,13 +15,7 @@ export function ApplicationNewPage() {
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [form, setForm] = useState({
-    name: '',
-    bundleId: '',
-    packageName: '',
-    iconUrl: '',
-    description: '',
-  });
+  const [form, setForm] = useState({ name: '', iconUrl: '', description: '' });
   const [error, setError] = useState<string | null>(null);
 
   const mutation = useMutation({
@@ -31,15 +23,13 @@ export function ApplicationNewPage() {
       createApplication(
         {
           name: form.name.trim(),
-          bundleId: form.bundleId.trim() || null,
-          packageName: form.packageName.trim() || null,
           iconUrl: form.iconUrl.trim() || null,
           description: form.description.trim() || null,
         },
         workspaceId as string,
       ),
     onSuccess: (app) => {
-      toast.push('success', '应用已创建，接下来绑定市场条目');
+      toast.push('success', '应用已创建，接下来新建同步策略');
       navigate(`/app/applications/${app.id}`, { replace: true });
     },
     onError: (err: unknown) => {
@@ -57,14 +47,14 @@ export function ApplicationNewPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl">
-      <Link to="/app/applications" className="mb-4 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-3.5 w-3.5" /> 返回应用列表
-      </Link>
+    <div>
+      <PageHeader
+        title="新增应用"
+        description="应用是评论的业务主体。填好各市场的商店应用 ID（可稍后补充），再去「同步策略」里选择要采集的商店。"
+      />
 
-      <PageHeader title="新增应用" description="应用是评价的业务主体，创建后再为它绑定各市场的商店条目。" />
-
-      <SectionCard title="基础信息">
+      <div className="grid gap-4 lg:grid-cols-3">
+      <SectionCard className="lg:col-span-2" title="基础信息" description="名称必填，其余信息可稍后补充">
         <div className="space-y-4">
           <div>
             <Label htmlFor="name" hint="用户可见名称">
@@ -77,31 +67,9 @@ export function ApplicationNewPage() {
               placeholder="例如：专注番茄钟"
               onChange={(event) => setForm({ ...form, name: event.target.value })}
             />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <Label htmlFor="bundleId" hint="iOS 可选">
-                Bundle ID
-              </Label>
-              <Input
-                id="bundleId"
-                value={form.bundleId}
-                placeholder="com.example.focus"
-                onChange={(event) => setForm({ ...form, bundleId: event.target.value })}
-              />
-            </div>
-            <div>
-              <Label htmlFor="packageName" hint="Android 可选">
-                Package Name
-              </Label>
-              <Input
-                id="packageName"
-                value={form.packageName}
-                placeholder="com.example.focus"
-                onChange={(event) => setForm({ ...form, packageName: event.target.value })}
-              />
-            </div>
+            <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+              创建后在应用详情页添加「商店配置」，再建同步策略。
+            </p>
           </div>
 
           <div>
@@ -129,15 +97,39 @@ export function ApplicationNewPage() {
           <FieldError message={error ?? undefined} />
 
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => navigate('/app/applications')}>
+            <Button size="sm" variant="outline" onClick={() => navigate('/app/applications')}>
               取消
             </Button>
-            <Button onClick={submit} loading={mutation.isPending}>
+            <Button size="sm" onClick={submit} loading={mutation.isPending}>
               创建应用
             </Button>
           </div>
         </div>
       </SectionCard>
+
+      <aside className="flex flex-col gap-4">
+        <SectionCard title="创建之后" bodyClassName="py-4">
+          <ol className="space-y-3 text-[12.5px]">
+            {[
+              { title: '补全商店应用 ID', desc: 'App Store 数字 ID / Package Name / 华为 App ID，可稍后在应用详情里补充。' },
+              { title: '新建同步策略', desc: '在「同步策略」里选这个应用、勾选商店并设置采集频率。' },
+              { title: '等待首次采集', desc: '后端按采集频率拉取评论，概览页会显示同步状态。' },
+              { title: '配置通知规则', desc: '低星评论可按评分范围推送到 Telegram、飞书或 Webhook。' },
+            ].map((step, index) => (
+              <li key={step.title} className="flex gap-2.5">
+                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted/60 text-[11px] font-medium tabular-nums text-muted-foreground">
+                  {index + 1}
+                </span>
+                <div className="min-w-0">
+                  <p className="font-medium">{step.title}</p>
+                  <p className="mt-0.5 leading-5 text-muted-foreground">{step.desc}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </SectionCard>
+      </aside>
+      </div>
     </div>
   );
 }

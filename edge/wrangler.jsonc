@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "reviewmonitor-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // 每分钟跑一次调度：扫描到期配置 → 领取采集任务 → 投递通知出箱。
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "reviewmonitor",
+      "database_id": "ad99a1c6-8e7b-42f4-a638-cf33f14f4a27",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "production",
+    "WEB_ORIGIN": "https://reviewmonitor-web.pages.dev",
+    "DASH_ORIGIN": "https://reviewmonitor-dash.pages.dev",
+    "ALLOW_PUBLIC_REGISTRATION": "false"
+  }
+}

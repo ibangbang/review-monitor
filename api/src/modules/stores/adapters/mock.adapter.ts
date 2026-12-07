@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { StoreAdapter, ValidationResult } from './store-adapter.types';
+import { ReplyResult, StoreAdapter, ValidationResult } from './store-adapter.types';
 
 /**
  * Local development adapter. It never contacts a real store and lets the whole
@@ -9,7 +9,7 @@ import { StoreAdapter, ValidationResult } from './store-adapter.types';
 export class MockStoreAdapter implements StoreAdapter {
   readonly storeType = 'mock' as const;
   readonly version = 'mock-v1';
-  readonly capabilities = ['reviews.fetch'];
+  readonly capabilities = ['reviews.fetch', 'reviews.reply.write'];
 
   validateCredentialShape(): string[] {
     return [];
@@ -17,5 +17,9 @@ export class MockStoreAdapter implements StoreAdapter {
 
   async validateConnection(): Promise<ValidationResult> {
     return { valid: true, metadata: { mock: true } };
+  }
+
+  async replyToReview(): Promise<ReplyResult> {
+    return { repliedAt: new Date() };
   }
 }

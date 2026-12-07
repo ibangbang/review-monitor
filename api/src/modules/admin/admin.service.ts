@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { hash } from 'bcryptjs';
+import { In, IsNull, Repository } from 'typeorm';
 import { paginated } from '../../common/dto/pagination.dto';
 import { DomainException } from '../../common/errors/domain.exception';
 import {
@@ -16,6 +17,7 @@ import {
   StoreConnection,
   StoreSyncConfig,
   User,
+  UserSession,
   Workspace,
   WorkspaceMember,
 } from '../../database/entities';
@@ -23,8 +25,8 @@ import { STORE_LABELS } from '../stores/adapters/store-adapter.types';
 import {
   AdminApplicationQueryDto,
   AdminAuditLogQueryDto,
-  AdminNotificationQueryDto,
-  AdminReviewQueryDto,
+  AdminRangeQueryDto,
+  AdminResetPasswordDto,
   AdminTaskQueryDto,
   AdminUserQueryDto,
   AdminWorkspaceQueryDto,
@@ -40,6 +42,7 @@ export interface AdminAuditMeta {
 export class AdminService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(UserSession) private readonly sessions: Repository<UserSession>,
     @InjectRepository(Workspace) private readonly workspaces: Repository<Workspace>,
     @InjectRepository(WorkspaceMember) private readonly members: Repository<WorkspaceMember>,
     @InjectRepository(Application) private readonly applications: Repository<Application>,
@@ -106,7 +109,7 @@ export class AdminService {
         keyword: `%${query.keyword.trim()}%`,
       });
     }
-    qb.orderBy('u.created_at', 'DESC')
+    qb.orderBy('u.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();
@@ -139,11 +142,28 @@ export class AdminService {
     );
   }
 
+  async resetUserPassword(publicId: string, dto: AdminResetPasswordDto, audit: AdminAuditMeta) {
+    const user = await this.users.findOne({ where: { publicId } });
+    if (!user) {
+      throw DomainException.notFound('USER_NOT_FOUND', 'User not found');
+    }
+    user.passwordHash = await hash(dto.password, 12);
+    await this.users.save(user);
+    const revoked = await this.sessions.update(
+      { userId: user.id, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
+    await this.recordAudit(audit, 'user.reset_password', 'user', user.publicId, null, {
+      sessionsRevoked: revoked.affected ?? 0,
+    });
+    return { userPublicId: user.publicId, resetAt: new Date() };
+  }
+
   async listWorkspaces(query: AdminWorkspaceQueryDto) {
     const qb = this.workspaces.createQueryBuilder('w');
     if (query.status) qb.andWhere('w.status = :status', { status: query.status });
     if (query.keyword) qb.andWhere('w.name LIKE :keyword', { keyword: `%${query.keyword.trim()}%` });
-    qb.orderBy('w.created_at', 'DESC')
+    qb.orderBy('w.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();
@@ -208,7 +228,7 @@ export class AdminService {
         { storeType: query.storeType },
       );
     }
-    qb.orderBy('a.created_at', 'DESC')
+    qb.orderBy('a.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();
@@ -262,69 +282,83 @@ export class AdminService {
     );
   }
 
-  async listReviews(query: AdminReviewQueryDto) {
-    const qb = this.reviews.createQueryBuilder('r');
-    if (query.keyword) {
-      qb.andWhere('(r.title LIKE :keyword OR r.content LIKE :keyword OR r.author_name LIKE :keyword)', {
-        keyword: `%${query.keyword.trim()}%`,
-      });
-    }
-    if (query.storeType) qb.andWhere('r.store_type = :storeType', { storeType: query.storeType });
-    if (query.rating !== undefined) qb.andWhere('r.rating = :rating', { rating: query.rating });
-    if (query.status) qb.andWhere('r.internal_status = :status', { status: query.status });
-    if (query.from) qb.andWhere('r.source_created_at >= :from', { from: new Date(query.from) });
-    if (query.to) qb.andWhere('r.source_created_at <= :to', { to: new Date(query.to) });
-    if (query.applicationId) {
-      qb.andWhere('r.application_id = (SELECT id FROM applications WHERE public_id = :applicationPublicId)', {
-        applicationPublicId: query.applicationId,
-      });
-    }
-    if (query.workspaceId) {
-      qb.andWhere('r.workspace_id = (SELECT id FROM workspaces WHERE public_id = :workspacePublicId)', {
-        workspacePublicId: query.workspaceId,
-      });
-    }
-    qb.orderBy('r.source_created_at', 'DESC')
-      .skip((query.page - 1) * query.pageSize)
-      .take(query.pageSize);
-    const [rows, total] = await qb.getManyAndCount();
-    const appIds = [...new Set(rows.map((row) => row.applicationId))];
-    const workspaceIds = [...new Set(rows.map((row) => row.workspaceId))];
-    const [apps, workspaceRows, summary] = await Promise.all([
-      appIds.length ? this.applications.find({ where: { id: In(appIds) } }) : [],
-      workspaceIds.length ? this.workspaces.find({ where: { id: In(workspaceIds) } }) : [],
-      this.dataSource.query<Array<Record<string, string>>>(`SELECT rating, COUNT(*) AS count FROM reviews GROUP BY rating`),
-    ]);
-    const appById = new Map(apps.map((app) => [app.id, app]));
-    const workspaceById = new Map(workspaceRows.map((workspace) => [workspace.id, workspace]));
-    return {
-      ...paginated(
-        rows.map((review) => {
-          const application = appById.get(review.applicationId);
-          const workspace = workspaceById.get(review.workspaceId);
-          const content = review.content ?? '';
-          return {
-            id: review.publicId,
-            rating: review.rating,
-            title: review.title,
-            contentExcerpt: content.length > 200 ? `${content.slice(0, 200)}…` : content,
-            storeType: review.storeType,
-            internalStatus: review.internalStatus,
-            countryCode: review.countryCode,
-            appVersion: review.appVersion,
-            sourceCreatedAt: review.sourceCreatedAt,
-            application: application ? { id: application.publicId, name: application.name } : null,
-            workspace: workspace ? { id: workspace.publicId, name: workspace.name } : null,
-          };
-        }),
-        total,
-        query.page,
-        query.pageSize,
+  async contentStats(query: AdminRangeQueryDto) {
+    const days = query.days ?? 30;
+    const num = (value: unknown) => Number(value ?? 0);
+    const [totalRows, ratingRows, storeRows, countryRows, trendRows, statusRows, scaleRows] = await Promise.all([
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT COUNT(*) AS total, AVG(rating) AS averageRating, SUM(rating <= 2) AS lowRating FROM reviews`,
       ),
-      ratingDistribution: [5, 4, 3, 2, 1].map((rating) => ({
-        rating,
-        count: Number(summary.find((entry) => Number(entry.rating) === rating)?.count ?? 0),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT rating, COUNT(*) AS count FROM reviews GROUP BY rating ORDER BY rating DESC`,
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT store_type AS storeType, COUNT(*) AS reviews, SUM(rating <= 2) AS lowRating, AVG(rating) AS averageRating
+         FROM reviews GROUP BY store_type`,
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT country_code AS countryCode, COUNT(*) AS reviews, SUM(rating <= 2) AS lowRating
+         FROM reviews WHERE country_code IS NOT NULL AND country_code <> ''
+         GROUP BY country_code ORDER BY reviews DESC LIMIT 8`,
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT DATE_FORMAT(source_created_at, '%Y-%m-%d') AS bucket, COUNT(*) AS reviews, SUM(rating <= 2) AS lowRating
+         FROM reviews WHERE source_created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+         GROUP BY bucket ORDER BY bucket`,
+        [days],
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT internal_status AS status, COUNT(*) AS count FROM reviews GROUP BY internal_status`,
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT
+           (SELECT COUNT(*) FROM applications) AS applications,
+           (SELECT COUNT(*) FROM store_apps) AS storeApps,
+           (SELECT COUNT(*) FROM workspaces WHERE status = 'active') AS workspaces,
+           (SELECT COUNT(*) FROM reviews WHERE first_seen_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)) AS reviews24h`,
+      ),
+    ]);
+    const total = num(totalRows[0]?.total);
+    const lowRating = num(totalRows[0]?.lowRating);
+    const scale = scaleRows[0] ?? {};
+    const countByRating = new Map(ratingRows.map((row) => [num(row.rating), num(row.count)]));
+    const trend = trendRows.map((row) => ({
+      bucket: String(row.bucket),
+      reviews: num(row.reviews),
+      lowRating: num(row.lowRating),
+    }));
+    return {
+      asOf: new Date(),
+      days,
+      totals: {
+        reviews: total,
+        lowRating,
+        lowRatingRatio: total ? lowRating / total : 0,
+        averageRating: Number(Number(totalRows[0]?.averageRating ?? 0).toFixed(2)),
+        reviewsInRange: trend.reduce((sum, point) => sum + point.reviews, 0),
+        applications: num(scale.applications),
+        storeApps: num(scale.storeApps),
+        workspaces: num(scale.workspaces),
+        reviews24h: num(scale.reviews24h),
+      },
+      ratingDistribution: [5, 4, 3, 2, 1].map((rating) => {
+        const count = countByRating.get(rating) ?? 0;
+        return { rating, count, ratio: total ? count / total : 0 };
+      }),
+      byStore: storeRows.map((row) => ({
+        storeType: String(row.storeType),
+        label: STORE_LABELS[row.storeType as keyof typeof STORE_LABELS] ?? String(row.storeType),
+        reviews: num(row.reviews),
+        lowRating: num(row.lowRating),
+        averageRating: Number(Number(row.averageRating ?? 0).toFixed(2)),
       })),
+      byCountry: countryRows.map((row) => ({
+        countryCode: String(row.countryCode),
+        reviews: num(row.reviews),
+        lowRating: num(row.lowRating),
+      })),
+      trend,
+      byStatus: statusRows.map((row) => ({ status: String(row.status), count: num(row.count) })),
     };
   }
 
@@ -341,7 +375,7 @@ export class AdminService {
         storeAppPublicId: query.storeAppId,
       });
     }
-    qb.orderBy('t.created_at', 'DESC')
+    qb.orderBy('t.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();
@@ -401,145 +435,149 @@ export class AdminService {
     return this.taskDetail(publicId);
   }
 
-  async integrations() {
-    const [connections, storeApps, syncConfigs] = await Promise.all([
-      this.connections.find({ order: { createdAt: 'DESC' } }),
-      this.storeApps.find(),
-      this.syncConfigs.find(),
+  async syncHealth() {
+    const num = (value: unknown) => Number(value ?? 0);
+    const [typeRows, statusRows, configRows, storeAppRows, errorRows] = await Promise.all([
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT store_type AS storeType,
+                COUNT(*) AS connections,
+                SUM(status = 'active') AS active,
+                SUM(status = 'invalid') AS invalid
+         FROM store_connections GROUP BY store_type`,
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT status, COUNT(*) AS count FROM store_connections GROUP BY status`,
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT COUNT(*) AS total,
+                SUM(enabled = 1) AS enabled,
+                SUM(last_synced_at IS NULL) AS neverSynced,
+                SUM(last_synced_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)) AS syncedLast24h,
+                SUM(last_synced_at IS NOT NULL AND last_synced_at < DATE_SUB(NOW(), INTERVAL 7 DAY)) AS staleOver7d,
+                MAX(last_synced_at) AS lastSyncedAt
+         FROM store_sync_configs`,
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT store_type AS storeType, COUNT(*) AS storeApps FROM store_apps GROUP BY store_type`,
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT error_code AS errorCode, COUNT(*) AS count, MAX(updated_at) AS lastAt
+         FROM review_tasks
+         WHERE status = 'failed' AND updated_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)
+         GROUP BY error_code ORDER BY count DESC LIMIT 10`,
+      ),
     ]);
-    const workspaceIds = [...new Set(connections.map((connection) => connection.workspaceId))];
-    const workspaces = workspaceIds.length
-      ? await this.workspaces.find({ where: { id: In(workspaceIds) } })
-      : [];
-    const workspaceById = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
-    const configByStoreApp = new Map(syncConfigs.map((config) => [config.storeAppId, config]));
-    const appCountByConnection = new Map<string, number>();
-    for (const storeApp of storeApps) {
-      if (!storeApp.storeConnectionId) continue;
-      appCountByConnection.set(
-        storeApp.storeConnectionId,
-        (appCountByConnection.get(storeApp.storeConnectionId) ?? 0) + 1,
-      );
-    }
-
-    const summaryByType = new Map<
-      string,
-      { storeType: string; label: string; connections: number; active: number; invalid: number; storeApps: number }
-    >();
-    for (const storeType of Object.keys(STORE_LABELS)) {
-      summaryByType.set(storeType, {
+    const appByType = new Map(storeAppRows.map((row) => [String(row.storeType), num(row.storeApps)]));
+    const summary = Object.keys(STORE_LABELS).map((storeType) => {
+      const row = typeRows.find((item) => String(item.storeType) === storeType);
+      return {
         storeType,
         label: STORE_LABELS[storeType as keyof typeof STORE_LABELS],
-        connections: 0,
-        active: 0,
-        invalid: 0,
-        storeApps: 0,
-      });
-    }
-    for (const connection of connections) {
-      const entry = summaryByType.get(connection.storeType) ?? {
-        storeType: connection.storeType,
-        label: connection.storeType,
-        connections: 0,
-        active: 0,
-        invalid: 0,
-        storeApps: 0,
+        connections: num(row?.connections),
+        active: num(row?.active),
+        invalid: num(row?.invalid),
+        storeApps: appByType.get(storeType) ?? 0,
       };
-      entry.connections += 1;
-      if (connection.status === 'active') entry.active += 1;
-      if (connection.status === 'invalid') entry.invalid += 1;
-      summaryByType.set(connection.storeType, entry);
-    }
-    for (const storeApp of storeApps) {
-      const entry = summaryByType.get(storeApp.storeType);
-      if (entry) entry.storeApps += 1;
-    }
-
+    });
+    const config = configRows[0] ?? {};
+    const connectionStatuses = statusRows.map((row) => ({ status: String(row.status), count: num(row.count) }));
+    const connections = connectionStatuses.reduce((sum, row) => sum + row.count, 0);
     return {
       asOf: new Date(),
-      summary: [...summaryByType.values()],
-      connections: connections.map((connection) => {
-        const workspace = workspaceById.get(connection.workspaceId);
-        const boundApps = storeApps.filter((app) => app.storeConnectionId === connection.id);
-        const lastErrors = boundApps
-          .map((app) => configByStoreApp.get(app.id))
-          .filter((config): config is StoreSyncConfig => Boolean(config?.lastErrorAt))
-          .sort((a, b) => (b.lastErrorAt?.getTime() ?? 0) - (a.lastErrorAt?.getTime() ?? 0));
-        return {
-          id: connection.publicId,
-          name: connection.name,
-          storeType: connection.storeType,
-          status: connection.status,
-          workspace: workspace ? { id: workspace.publicId, name: workspace.name } : null,
-          storeAppCount: appCountByConnection.get(connection.id) ?? 0,
-          lastValidatedAt: connection.lastValidatedAt,
-          lastErrorMessage: connection.lastErrorMessage,
-          latestSyncError: lastErrors[0]
-            ? {
-                at: lastErrors[0].lastErrorAt,
-                code: lastErrors[0].lastErrorCode,
-                message: lastErrors[0].lastErrorMessage,
-              }
-            : null,
-          createdAt: connection.createdAt,
-        };
-      }),
+      connections: {
+        total: connections,
+        active: connectionStatuses.find((row) => row.status === 'active')?.count ?? 0,
+        invalid: connectionStatuses.find((row) => row.status === 'invalid')?.count ?? 0,
+        byStatus: connectionStatuses,
+        byStore: summary,
+      },
+      syncConfigs: {
+        total: num(config.total),
+        enabled: num(config.enabled),
+        neverSynced: num(config.neverSynced),
+        syncedLast24h: num(config.syncedLast24h),
+        staleOver7d: num(config.staleOver7d),
+        lastSyncedAt: config.lastSyncedAt ?? null,
+      },
+      failedTasks24h: errorRows.reduce((sum, row) => sum + num(row.count), 0),
+      topErrors: errorRows.map((row) => ({
+        errorCode: String(row.errorCode ?? 'UNKNOWN'),
+        count: num(row.count),
+        lastAt: row.lastAt ?? null,
+      })),
     };
   }
 
-  async listNotifications(query: AdminNotificationQueryDto) {
-    const qb = this.outbox.createQueryBuilder('o');
-    if (query.status) qb.andWhere('o.status = :status', { status: query.status });
-    if (query.eventType) qb.andWhere('o.event_type = :eventType', { eventType: query.eventType });
-    if (query.workspaceId) {
-      qb.andWhere('o.workspace_id = (SELECT id FROM workspaces WHERE public_id = :workspacePublicId)', {
-        workspacePublicId: query.workspaceId,
-      });
-    }
-    if (query.channelType) {
-      qb.andWhere(
-        'o.channel_id IN (SELECT id FROM notification_channels WHERE channel_type = :channelType)',
-        { channelType: query.channelType },
-      );
-    }
-    qb.orderBy('o.created_at', 'DESC')
-      .skip((query.page - 1) * query.pageSize)
-      .take(query.pageSize);
-    const [rows, total] = await qb.getManyAndCount();
-    const channelIds = [...new Set(rows.map((row) => row.channelId))];
-    const workspaceIds = [...new Set(rows.map((row) => row.workspaceId))];
-    const [channels, workspaces] = await Promise.all([
-      channelIds.length ? this.channels.find({ where: { id: In(channelIds) } }) : [],
-      workspaceIds.length ? this.workspaces.find({ where: { id: In(workspaceIds) } }) : [],
+  async notificationStats(query: AdminRangeQueryDto) {
+    const days = query.days ?? 7;
+    const num = (value: unknown) => Number(value ?? 0);
+    const [statusRows, channelRows, errorRows, failureRows] = await Promise.all([
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT status, COUNT(*) AS count FROM notification_outbox
+         WHERE created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) GROUP BY status`,
+        [days],
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT nc.channel_type AS channelType, o.status AS status, COUNT(*) AS count
+         FROM notification_outbox o
+         JOIN notification_channels nc ON nc.id = o.channel_id
+         WHERE o.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+         GROUP BY nc.channel_type, o.status`,
+        [days],
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT error_code AS errorCode, COUNT(*) AS count, MAX(updated_at) AS lastAt
+         FROM notification_outbox
+         WHERE status = 'failed' AND updated_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+         GROUP BY error_code ORDER BY count DESC LIMIT 10`,
+        [days],
+      ),
+      this.dataSource.query<Array<Record<string, unknown>>>(
+        `SELECT public_id AS id, status, attempts, max_attempts AS maxAttempts, error_code AS errorCode,
+                next_retry_at AS nextRetryAt, created_at AS createdAt, updated_at AS updatedAt
+         FROM notification_outbox WHERE status = 'failed'
+         ORDER BY updated_at DESC LIMIT 20`,
+      ),
     ]);
-    const channelById = new Map(channels.map((channel) => [channel.id, channel]));
-    const workspaceById = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
-    return paginated(
-      rows.map((row) => {
-        const channel = channelById.get(row.channelId);
-        const workspace = workspaceById.get(row.workspaceId);
-        return {
-          id: row.publicId,
-          eventType: row.eventType,
-          status: row.status,
-          attempts: row.attempts,
-          maxAttempts: row.maxAttempts,
-          sentAt: row.sentAt,
-          nextRetryAt: row.nextRetryAt,
-          errorCode: row.errorCode,
-          errorMessage: row.errorMessage,
-          payload: row.payload,
-          channel: channel
-            ? { id: channel.publicId, name: channel.name, channelType: channel.channelType }
-            : null,
-          workspace: workspace ? { id: workspace.publicId, name: workspace.name } : null,
-          createdAt: row.createdAt,
-        };
-      }),
-      total,
-      query.page,
-      query.pageSize,
-    );
+    const byStatus = statusRows.map((row) => ({ status: String(row.status), count: num(row.count) }));
+    const channelMap = new Map<string, { channelType: string; total: number; sent: number; failed: number; pending: number }>();
+    for (const row of channelRows) {
+      const channelType = String(row.channelType);
+      const entry = channelMap.get(channelType) ?? { channelType, total: 0, sent: 0, failed: 0, pending: 0 };
+      const count = num(row.count);
+      entry.total += count;
+      if (row.status === 'sent') entry.sent += count;
+      else if (row.status === 'failed') entry.failed += count;
+      else entry.pending += count;
+      channelMap.set(channelType, entry);
+    }
+    return {
+      asOf: new Date(),
+      days,
+      totals: {
+        total: byStatus.reduce((sum, row) => sum + row.count, 0),
+        sent: byStatus.find((row) => row.status === 'sent')?.count ?? 0,
+        failed: byStatus.find((row) => row.status === 'failed')?.count ?? 0,
+        pending: byStatus.find((row) => row.status === 'pending')?.count ?? 0,
+      },
+      byStatus,
+      byChannel: [...channelMap.values()].sort((a, b) => b.total - a.total),
+      topErrors: errorRows.map((row) => ({
+        errorCode: String(row.errorCode ?? 'UNKNOWN'),
+        count: num(row.count),
+        lastAt: row.lastAt ?? null,
+      })),
+      recentFailures: failureRows.map((row) => ({
+        id: String(row.id),
+        status: String(row.status),
+        attempts: num(row.attempts),
+        maxAttempts: num(row.maxAttempts),
+        errorCode: String(row.errorCode ?? 'UNKNOWN'),
+        nextRetryAt: row.nextRetryAt ?? null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      })),
+    };
   }
 
   async retryNotification(publicId: string, audit: AdminAuditMeta) {
@@ -616,7 +654,7 @@ export class AdminService {
     if (query.resourceType) qb.andWhere('log.resource_type = :resourceType', { resourceType: query.resourceType });
     if (query.from) qb.andWhere('log.created_at >= :from', { from: new Date(query.from) });
     if (query.to) qb.andWhere('log.created_at <= :to', { to: new Date(query.to) });
-    qb.orderBy('log.created_at', 'DESC')
+    qb.orderBy('log.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();

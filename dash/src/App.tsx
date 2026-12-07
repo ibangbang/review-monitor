@@ -6,10 +6,10 @@ import { OverviewPage } from '@/pages/overview';
 import { UsersPage } from '@/pages/users';
 import { WorkspacesPage } from '@/pages/workspaces';
 import { ApplicationsPage } from '@/pages/applications';
-import { ReviewsPage } from '@/pages/reviews';
+import { ContentPage } from '@/pages/content';
 import { TasksPage } from '@/pages/tasks';
 import { TaskDetailPage } from '@/pages/task-detail';
-import { IntegrationsPage } from '@/pages/integrations';
+import { SyncPage } from '@/pages/sync';
 import { NotificationsPage } from '@/pages/notifications';
 import { SystemHealthPage } from '@/pages/system-health';
 import { AuditLogsPage } from '@/pages/audit-logs';
@@ -25,10 +25,10 @@ export function App() {
           <Route path="/users" element={<UsersPage />} />
           <Route path="/workspaces" element={<WorkspacesPage />} />
           <Route path="/applications" element={<ApplicationsPage />} />
-          <Route path="/reviews" element={<ReviewsPage />} />
+          <Route path="/content" element={<ContentPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
-          <Route path="/integrations" element={<IntegrationsPage />} />
+          <Route path="/sync" element={<SyncPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/system-health" element={<SystemHealthPage />} />
           <Route path="/audit-logs" element={<AuditLogsPage />} />

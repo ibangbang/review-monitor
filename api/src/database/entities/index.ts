@@ -12,7 +12,7 @@ import {
   ReviewTask,
   ReviewTaskAttempt,
 } from './review.entities';
-import { Application, StoreApp, StoreConnection, StoreSyncConfig } from './store.entities';
+import { Application, ApplicationStore, StoreApp, StoreConnection, StoreSyncConfig } from './store.entities';
 import { User, UserSession } from './user.entities';
 import { Workspace, WorkspaceMember } from './workspace.entities';
 
@@ -23,6 +23,7 @@ export const ENTITIES = [
   WorkspaceMember,
   StoreConnection,
   Application,
+  ApplicationStore,
   StoreApp,
   StoreSyncConfig,
   Review,
@@ -46,6 +47,7 @@ export {
   WorkspaceMember,
   StoreConnection,
   Application,
+  ApplicationStore,
   StoreApp,
   StoreSyncConfig,
   Review,

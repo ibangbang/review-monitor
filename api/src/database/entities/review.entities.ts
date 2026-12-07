@@ -102,6 +102,7 @@ export type ReviewEventType =
   | 'updated'
   | 'rating_changed'
   | 'reply_updated'
+  | 'replied'
   | 'status_changed';
 
 @Entity('review_events')

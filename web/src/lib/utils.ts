@@ -39,3 +39,11 @@ export function daysAgo(days: number) {
   date.setDate(date.getDate() - days);
   return date;
 }
+
+/** 评分人数：大于 1 万时用「万」，避免卡片里出现 5882181 这种长数字。 */
+export function formatCount(value: number | null | undefined): string {
+  if (value == null) return '—';
+  if (value >= 100000000) return `${(value / 100000000).toFixed(1)}亿`;
+  if (value >= 10000) return `${(value / 10000).toFixed(1)}万`;
+  return value.toLocaleString();
+}

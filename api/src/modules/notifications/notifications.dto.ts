@@ -20,7 +20,7 @@ import type {
   OutboxStatus,
 } from '../../database/entities/notification.entities';
 
-export const CHANNEL_TYPES: ChannelType[] = ['telegram', 'webhook'];
+export const CHANNEL_TYPES: ChannelType[] = ['telegram', 'webhook', 'feishu'];
 export const EVENT_TYPES: NotificationEventType[] = [
   'review.created',
   'review.updated',

@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Save, ShieldCheck, Trash2, Zap } from 'lucide-react';
+import { ArrowLeft, Pencil, Save, ShieldCheck, Trash2, Zap } from 'lucide-react';
 import { useActiveWorkspace, useCanManage } from '@/store/session';
 import { deleteStoreConnection, fetchStoreConnection, updateStoreConnection, validateStoreConnection } from '@/lib/api/stores';
 import { PageHeader, SectionCard, LoadingBlock, ErrorBlock, InfoRow } from '@/components/common/page';
 import { ConnectionStatusBadge, StoreBadge } from '@/components/common/status';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Input, Textarea } from '@/components/ui/input';
+import { Label, FieldError } from '@/components/ui/label';
+import { Dialog, DialogFooter } from '@/components/ui/dialog';
+import { STORE_LABELS } from '@/lib/api/stores';
+import { CREDENTIAL_FIELDS } from '@/lib/store-credentials';
+import type { StoreConnection } from '@/types/api';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/components/ui/toast';
 import { formatDate, formatRelative } from '@/lib/utils';
@@ -22,6 +26,7 @@ export function StoreDetailPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [name, setName] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['store-connection', workspaceId ?? '', connectionId],
@@ -71,13 +76,13 @@ export function StoreDetailPage() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <Link to="/app/stores" className="mb-4 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-3.5 w-3.5" /> 返回市场连接
+      <Link to="/app/stores" className="mb-4 inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-3.5 w-3.5" /> 返回商店
       </Link>
 
       <PageHeader
         title={connection.name}
-        breadcrumb={[{ label: '市场连接', to: '/app/stores' }, { label: connection.name }]}
+        breadcrumb={[{ label: '商店', to: '/app/stores' }, { label: connection.name }]}
         meta={
           connection.lastValidatedAt
             ? `最近校验 ${formatRelative(connection.lastValidatedAt)}`
@@ -92,13 +97,13 @@ export function StoreDetailPage() {
       />
 
       {connection.lastErrorMessage ? (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+        <div className="mb-4 rounded-lg border border-destructive/20 bg-destructive/[0.04] px-4 py-3 text-[12px] text-destructive">
           <p className="font-medium">{connection.lastErrorCode ?? '校验失败'}</p>
           <p className="mt-0.5">{connection.lastErrorMessage}</p>
         </div>
       ) : null}
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2">
         <SectionCard title="连接信息">
           <InfoRow label="市场">
             <Badge tone="muted">{connection.storeType}</Badge>
@@ -112,8 +117,19 @@ export function StoreDetailPage() {
 
         <SectionCard title="操作">
           <div className="space-y-3">
+            {canManage ? (
+              <Button
+                variant="outline"
+                className="w-full justify-start"
+                onClick={() => setEditOpen(true)}
+                disabled={connection.storeType === 'mock'}
+              >
+                <Pencil className="h-3.5 w-3.5" /> 更新凭据
+              </Button>
+            ) : null}
             <Button
               variant="outline"
+              size="sm"
               className="w-full justify-start"
               loading={validateMutation.isPending}
               onClick={() => validateMutation.mutate()}
@@ -122,8 +138,9 @@ export function StoreDetailPage() {
             </Button>
             {canManage ? (
               <Button
-                variant="destructive"
-                className="w-full justify-start"
+                variant="outline"
+                size="sm"
+                className="w-full justify-start border-destructive/30 text-destructive hover:bg-destructive/[0.06] hover:text-destructive"
                 loading={deleteMutation.isPending}
                 onClick={() => {
                   if (window.confirm('删除凭据后，相关市场绑定将暂停采集。确认删除？')) deleteMutation.mutate();
@@ -135,7 +152,7 @@ export function StoreDetailPage() {
           </div>
           <p className="mt-3 flex items-start gap-1.5 text-[11px] text-muted-foreground">
             <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0" />
-            出于安全考虑不提供凭据回显。更新凭据请联系工作区管理员重新录入。
+            出于安全考虑不提供凭据回显；更新时需完整填写新的凭据内容，保存后请重新执行一次校验。
           </p>
         </SectionCard>
       </div>
@@ -152,11 +169,111 @@ export function StoreDetailPage() {
               loading={renameMutation.isPending}
               onClick={() => renameMutation.mutate(currentName.trim())}
             >
-              <Save className="h-3.5 w-3.5" /> 保存
+              <Save /> 保存
             </Button>
           </div>
         </SectionCard>
       ) : null}
+
+      <EditCredentialsDialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        connection={connection}
+        workspaceId={workspaceId as string}
+        onSaved={invalidate}
+      />
     </div>
+  );
+}
+
+function EditCredentialsDialog({
+  open,
+  onClose,
+  connection,
+  workspaceId,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  connection: StoreConnection;
+  workspaceId: string;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const fields = connection.storeType === 'mock' ? [] : CREDENTIAL_FIELDS[connection.storeType];
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: () => updateStoreConnection(connection.id, { credentials: values }, workspaceId),
+    onSuccess: () => {
+      toast.push('success', '凭据已更新');
+      onSaved();
+      onClose();
+      setValues({});
+    },
+    onError: (err: unknown) => setError(err instanceof Error ? err.message : '更新失败'),
+  });
+
+  function submit() {
+    const missing = fields.find((field) => !values[field.key]?.trim());
+    if (missing) {
+      setError(`请填写 ${missing.label}`);
+      return;
+    }
+    setError(null);
+    mutation.mutate();
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="更新市场凭据"
+      description="出于安全考虑不会回显已有凭据，请完整填写新的凭证内容。"
+    >
+      <div className="space-y-4">
+        <div>
+          <Label>市场</Label>
+          <div className="flex h-8 items-center rounded-md border border-dashed border-border/80 bg-muted/40 px-2.5 text-[12.5px] text-muted-foreground">
+            {STORE_LABELS[connection.storeType] ?? connection.storeType}
+            <span className="ml-2 text-[11px]">市场类型保存后不可修改</span>
+          </div>
+        </div>
+
+        {fields.map((field) => (
+          <div key={field.key}>
+            <Label htmlFor={`edit-cred-${field.key}`} hint={field.hint}>
+              {field.label}
+            </Label>
+            {field.multiline ? (
+              <Textarea
+                id={`edit-cred-${field.key}`}
+                value={values[field.key] ?? ''}
+                placeholder={field.placeholder}
+                onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}
+              />
+            ) : (
+              <Input
+                id={`edit-cred-${field.key}`}
+                value={values[field.key] ?? ''}
+                placeholder={field.placeholder}
+                onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}
+              />
+            )}
+          </div>
+        ))}
+
+        <FieldError message={error ?? undefined} />
+        <DialogFooter>
+          <Button size="sm" variant="outline" onClick={onClose}>
+            取消
+          </Button>
+          <Button size="sm" loading={mutation.isPending} onClick={submit}>
+            保存凭据
+          </Button>
+        </DialogFooter>
+      </div>
+    </Dialog>
   );
 }

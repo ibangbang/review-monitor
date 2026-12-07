@@ -10,9 +10,11 @@ import { ApplicationsPage } from '@/pages/app/applications';
 import { ApplicationNewPage } from '@/pages/app/application-new';
 import { ApplicationDetailPage } from '@/pages/app/application-detail';
 import { StoresPage } from '@/pages/app/stores';
+import { SyncPoliciesPage } from '@/pages/app/sync';
 import { StoreDetailPage } from '@/pages/app/store-detail';
 import { NotificationsPage } from '@/pages/app/notifications';
 import { AnalyticsPage } from '@/pages/app/analytics';
+import { HelpPage } from '@/pages/app/help';
 import { SettingsProfilePage } from '@/pages/app/settings-profile';
 import { SettingsWorkspacePage } from '@/pages/app/settings-workspace';
 import { SettingsSecurityPage } from '@/pages/app/settings-security';
@@ -36,10 +38,14 @@ export function App() {
           <Route path="applications/:applicationId" element={<ApplicationDetailPage />} />
           <Route path="stores" element={<StoresPage />} />
           <Route path="stores/:connectionId" element={<StoreDetailPage />} />
+          <Route path="sync" element={<SyncPoliciesPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
+          <Route path="help" element={<HelpPage />} />
+          <Route path="settings" element={<Navigate to="/app/settings/profile" replace />} />
           <Route path="settings/profile" element={<SettingsProfilePage />} />
           <Route path="settings/workspace" element={<SettingsWorkspacePage />} />
+          <Route path="settings/notifications" element={<Navigate to="/app/notifications" replace />} />
           <Route path="settings/security" element={<SettingsSecurityPage />} />
         </Route>
       </Route>

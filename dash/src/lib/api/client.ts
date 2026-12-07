@@ -1,6 +1,8 @@
 import type { PageMeta, Paged } from '@/types/admin';
 
-const BASE_URL = '/api/v1';
+// 默认同域走 /api/v1（Vite dev 与同域反代都适用）；跨域部署时用
+// VITE_API_BASE 指定完整地址，例如 https://api.example.com/api/v1。
+const BASE_URL = ((import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/+$/, '') || '/api/v1');
 
 export class ApiError extends Error {
   readonly status: number;

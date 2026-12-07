@@ -10,22 +10,14 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { STORE_TYPES } from '../stores/stores.dto';
 import type { StoreType } from '../../database/entities/store.entities';
 import { REVIEW_STATUSES } from '../reviews/reviews.dto';
-import type { InternalReviewStatus } from '../../database/entities/review.entities';
 import {
-  CHANNEL_TYPES,
-  EVENT_TYPES,
-  OUTBOX_STATUSES,
 } from '../notifications/notifications.dto';
-import type {
-  ChannelType,
-  NotificationEventType,
-  OutboxStatus,
-} from '../../database/entities/notification.entities';
 import type { ReviewTaskStatus } from '../../database/entities/review.entities';
 import type { UserStatus } from '../../database/entities/user.entities';
 import type { WorkspaceStatus } from '../../database/entities/workspace.entities';
@@ -52,6 +44,13 @@ export class AdminKeywordQueryDto extends PaginationQueryDto {
   keyword?: string;
 }
 
+export class AdminResetPasswordDto {
+  @IsString()
+  @MinLength(12)
+  @MaxLength(64)
+  password!: string;
+}
+
 export class AdminUserQueryDto extends AdminKeywordQueryDto {
   @IsOptional()
   @IsIn(USER_STATUSES)
@@ -70,44 +69,11 @@ export class AdminApplicationQueryDto extends AdminKeywordQueryDto {
   storeType?: StoreType;
 }
 
-export class AdminReviewQueryDto extends PaginationQueryDto {
-  @IsOptional()
-  @IsString()
-  @MaxLength(200)
-  keyword?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(26)
-  applicationId?: string;
-
-  @IsOptional()
-  @IsIn(STORE_TYPES)
-  storeType?: StoreType;
-
+export class AdminRangeQueryDto {
   @IsOptional()
   @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(5)
-  rating?: number;
-
-  @IsOptional()
-  @IsIn(REVIEW_STATUSES)
-  status?: InternalReviewStatus;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(26)
-  workspaceId?: string;
-
-  @IsOptional()
-  @IsDateString()
-  from?: string;
-
-  @IsOptional()
-  @IsDateString()
-  to?: string;
+  @IsIn([7, 30, 90])
+  days?: 7 | 30 | 90;
 }
 
 export class AdminTaskQueryDto extends PaginationQueryDto {
@@ -124,25 +90,6 @@ export class AdminTaskQueryDto extends PaginationQueryDto {
   @IsString()
   @MaxLength(26)
   storeAppId?: string;
-}
-
-export class AdminNotificationQueryDto extends PaginationQueryDto {
-  @IsOptional()
-  @IsIn(OUTBOX_STATUSES)
-  status?: OutboxStatus;
-
-  @IsOptional()
-  @IsIn(EVENT_TYPES)
-  eventType?: NotificationEventType;
-
-  @IsOptional()
-  @IsIn(CHANNEL_TYPES)
-  channelType?: ChannelType;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(26)
-  workspaceId?: string;
 }
 
 export class AdminAuditLogQueryDto extends PaginationQueryDto {

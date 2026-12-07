@@ -24,12 +24,12 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
 
     return (
       <div className="flex min-h-screen items-center justify-center bg-muted/40 p-6">
-        <div className="w-full max-w-xl rounded-lg border bg-card p-6 shadow-card">
+        <div className="w-full max-w-xl border bg-card p-6">
           <h1 className="text-base font-semibold">页面渲染出错</h1>
           <p className="mt-1 text-xs text-muted-foreground">
             这是前端运行期异常，不是接口问题。可以在浏览器控制台看到完整堆栈。
           </p>
-          <pre className="mt-4 max-h-52 overflow-auto rounded-md bg-muted p-3 text-[11px] leading-relaxed">
+          <pre className="mt-4 max-h-52 overflow-auto bg-muted p-3 text-[11px] leading-relaxed">
             {error.message}
             {info ? `\n${info}` : ''}
           </pre>
@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
               onClick={() => {
                 this.setState({ error: null, info: null });
               }}
-              className="rounded-md border px-3 py-1.5 font-medium"
+              className="rounded-md border border-border px-3 py-1.5 font-medium text-foreground hover:bg-muted"
             >
               重试渲染
             </button>

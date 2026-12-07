@@ -10,6 +10,15 @@ export type RegisterInput = {
 
 export type LoginInput = { email: string; password: string };
 
+export type AuthCapabilities = {
+  registrationEnabled: boolean;
+  passwordResetEnabled: boolean;
+};
+
+export async function fetchAuthCapabilities() {
+  return requestData<AuthCapabilities>('/auth/capabilities');
+}
+
 export async function register(input: RegisterInput) {
   return requestData<{ user: PublicUser; workspacePublicId: string; accessExpiresAt: string }>('/auth/register', {
     method: 'POST',
@@ -53,7 +62,70 @@ export async function updateWorkspace(workspaceId: string, input: { name: string
 }
 
 export async function fetchWorkspaceMembers(workspaceId: string) {
-  return requestData<
-    Array<{ userPublicId: string; displayName: string | null; email: string; role: string; joinedAt: string }>
-  >(`/workspaces/${workspaceId}/members`, { workspaceId });
+  return requestData<WorkspaceMember[]>(`/workspaces/${workspaceId}/members`, { workspaceId });
+}
+
+export type WorkspaceMemberRole = 'owner' | 'admin' | 'member';
+
+export type WorkspaceMember = {
+  userPublicId: string;
+  displayName: string | null;
+  email: string;
+  role: WorkspaceMemberRole;
+  joinedAt: string;
+};
+
+export async function inviteWorkspaceMember(
+  workspaceId: string,
+  input: { email: string; role: Exclude<WorkspaceMemberRole, 'owner'> },
+) {
+  return requestData<WorkspaceMember>(`/workspaces/${workspaceId}/members`, {
+    method: 'POST',
+    body: input,
+    workspaceId,
+  });
+}
+
+export async function updateWorkspaceMemberRole(
+  workspaceId: string,
+  userPublicId: string,
+  role: WorkspaceMemberRole,
+) {
+  return requestData<WorkspaceMember>(`/workspaces/${workspaceId}/members/${userPublicId}`, {
+    method: 'PATCH',
+    body: { role },
+    workspaceId,
+  });
+}
+
+export async function removeWorkspaceMember(workspaceId: string, userPublicId: string) {
+  return requestData<{ userPublicId: string; removed: boolean }>(
+    `/workspaces/${workspaceId}/members/${userPublicId}`,
+    { method: 'DELETE', workspaceId },
+  );
+}
+
+export type AiMode = 'disabled' | 'platform' | 'byok';
+
+export type WorkspaceAiSettings = {
+  mode: AiMode;
+  provider: string | null;
+  model: string | null;
+  hasApiKey: boolean;
+  updatedAt: string | null;
+};
+
+export function fetchAiSettings(workspaceId: string) {
+  return requestData<WorkspaceAiSettings>(`/workspaces/${workspaceId}/ai-settings`, { workspaceId });
+}
+
+export function updateAiSettings(
+  workspaceId: string,
+  input: { mode?: AiMode; provider?: string | null; model?: string | null; apiKey?: string | null },
+) {
+  return requestData<WorkspaceAiSettings>(`/workspaces/${workspaceId}/ai-settings`, {
+    method: 'PATCH',
+    body: input,
+    workspaceId,
+  });
 }

@@ -15,6 +15,7 @@ import {
   StoreConnection,
   StoreSyncConfig,
   User,
+  UserSession,
   Workspace,
   WorkspaceMember,
 } from '../../database/entities';
@@ -31,6 +32,7 @@ import { AdminService } from './admin.service';
       AdminSession,
       AuditLog,
       User,
+      UserSession,
       Workspace,
       WorkspaceMember,
       Application,

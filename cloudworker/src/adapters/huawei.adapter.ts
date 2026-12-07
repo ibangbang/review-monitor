@@ -1,3 +1,4 @@
+import { normalizeCountryCode } from '../utils/country';
 import {
   DecryptedCredential,
   FetchReviewsInput,
@@ -135,7 +136,7 @@ export class HuaweiStoreAdapter implements StoreReviewAdapter {
         title: item.title ?? null,
         content: item.content ?? null,
         authorName: item.userNickName ?? item.userName ?? null,
-        countryCode: item.countryCode ?? storeApp.countryCode ?? null,
+        countryCode: normalizeCountryCode(item.countryCode ?? storeApp.countryCode),
         languageCode: item.language ?? null,
         appVersion: item.appVersion ?? null,
         device: item.deviceModel ?? null,

@@ -12,6 +12,17 @@ export interface DeliveryResult {
 
 export type ChannelConfig = Record<string, unknown>;
 
+const FEISHU_HOSTS = ['open.feishu.cn', 'open.larksuite.com'];
+
+function isFeishuWebhook(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return FEISHU_HOSTS.includes(host);
+  } catch {
+    return false;
+  }
+}
+
 const PRIVATE_IPV4 = [
   /^0\./,
   /^10\./,
@@ -45,11 +56,24 @@ function isPrivateAddress(address: string): boolean {
  */
 @Injectable()
 export class NotificationSenderService {
-  async send(config: ChannelConfig, payload: Record<string, unknown>): Promise<DeliveryResult> {
-    if (typeof config.botToken === 'string' && typeof config.chatId === 'string') {
+  async send(channelType: string, config: ChannelConfig, payload: Record<string, unknown>): Promise<DeliveryResult> {
+    if (channelType === 'feishu') {
+      if (typeof config.url !== 'string') {
+        return { success: false, errorCode: 'INVALID_CHANNEL_CONFIG', errorMessage: 'Feishu channel requires a webhook url' };
+      }
+      return this.sendFeishu(config.url, typeof config.secret === 'string' ? config.secret : undefined, payload);
+    }
+    if (channelType === 'telegram' || (typeof config.botToken === 'string' && typeof config.chatId === 'string')) {
+      if (typeof config.botToken !== 'string' || typeof config.chatId !== 'string') {
+        return { success: false, errorCode: 'INVALID_CHANNEL_CONFIG', errorMessage: 'Telegram channel requires botToken and chatId' };
+      }
       return this.sendTelegram(config.botToken, config.chatId, this.formatTelegramText(payload));
     }
     if (typeof config.url === 'string') {
+      // 老数据把飞书机器人地址存成 webhook 渠道，这里按域名自动走飞书卡片
+      if (isFeishuWebhook(config.url)) {
+        return this.sendFeishu(config.url, typeof config.secret === 'string' ? config.secret : undefined, payload);
+      }
       return this.sendWebhook(config.url, payload, typeof config.secret === 'string' ? config.secret : undefined);
     }
     return { success: false, errorCode: 'INVALID_CHANNEL_CONFIG', errorMessage: 'Unsupported channel config' };
@@ -112,6 +136,100 @@ export class NotificationSenderService {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  private async sendFeishu(rawUrl: string, secret: string | undefined, payload: Record<string, unknown>): Promise<DeliveryResult> {
+    let url: URL;
+    try {
+      url = await this.assertSafeUrl(rawUrl);
+    } catch (error) {
+      return {
+        success: false,
+        errorCode: 'FEISHU_URL_REJECTED',
+        errorMessage: error instanceof Error ? error.message : 'Invalid webhook URL',
+      };
+    }
+    const body: Record<string, unknown> = { msg_type: 'interactive', card: this.buildFeishuCard(payload) };
+    if (secret) {
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      body.timestamp = timestamp;
+      body.sign = createHmac('sha256', `${timestamp}\n${secret}`).update('').digest('base64');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      const text = await response.text().catch(() => '');
+      return this.parseFeishuResponse(response.status, text);
+    } catch (error) {
+      return {
+        success: false,
+        errorCode: 'FEISHU_REQUEST_FAILED',
+        errorMessage: error instanceof Error ? error.message : 'Unknown error',
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** 飞书自定义机器人总是返回 200，业务错误在 body 的 code / StatusCode 里。 */
+  private parseFeishuResponse(status: number, text: string): DeliveryResult {
+    let code = 0;
+    let message = '';
+    try {
+      const parsed = JSON.parse(text) as { code?: number; msg?: string; StatusCode?: number; StatusMessage?: string };
+      code = Number(parsed.code ?? parsed.StatusCode ?? 0);
+      message = parsed.msg ?? parsed.StatusMessage ?? '';
+    } catch {
+      if (status >= 200 && status < 300) return { success: true, statusCode: status };
+      return { success: false, statusCode: status, errorCode: 'FEISHU_SEND_FAILED', errorMessage: text.slice(0, 300) };
+    }
+    if (status >= 200 && status < 300 && code === 0) return { success: true, statusCode: status };
+    return {
+      success: false,
+      statusCode: status,
+      errorCode: 'FEISHU_SEND_FAILED',
+      errorMessage: `飞书返回 ${code}: ${message || text.slice(0, 200)}`,
+    };
+  }
+
+  private buildFeishuCard(payload: Record<string, unknown>): Record<string, unknown> {
+    const rating = typeof payload.rating === 'number' ? payload.rating : 0;
+    const template = rating && rating <= 2 ? 'red' : rating === 3 ? 'orange' : rating ? 'turquoise' : 'blue';
+    const title = typeof payload.title === 'string' ? payload.title : 'ReviewMonitor';
+    const elements: Record<string, unknown>[] = [];
+    if (typeof payload.message === 'string' && payload.message) {
+      elements.push({ tag: 'div', text: { tag: 'lark_md', content: payload.message } });
+    }
+    const fields: string[] = [];
+    if (typeof payload.rating === 'number') {
+      fields.push(`**评分**：${'★'.repeat(payload.rating)}${'☆'.repeat(Math.max(0, 5 - payload.rating))}`);
+    }
+    if (typeof payload.applicationName === 'string') fields.push(`**应用**：${payload.applicationName}`);
+    if (typeof payload.storeLabel === 'string') fields.push(`**市场**：${payload.storeLabel}`);
+    if (fields.length) {
+      elements.push({ tag: 'div', text: { tag: 'lark_md', content: fields.join('\n') } });
+    }
+    const url = typeof payload.url === 'string' ? payload.url : null;
+    if (url) {
+      elements.push({
+        tag: 'action',
+        actions: [
+          { tag: 'button', text: { tag: 'plain_text', content: '查看评价' }, url, type: 'primary' },
+        ],
+      });
+    }
+    return {
+      config: { wide_screen_mode: true },
+      header: { template, title: { tag: 'plain_text', content: title } },
+      elements,
+    };
   }
 
   private async sendWebhook(

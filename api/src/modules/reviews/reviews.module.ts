@@ -7,14 +7,18 @@ import {
   ReviewEvent,
   ReviewNote,
   StoreApp,
+  StoreConnection,
   User,
 } from '../../database/entities';
+import { StoresModule } from '../stores/stores.module';
 import { ReviewsController } from './reviews.controller';
 import { ReviewsService } from './reviews.service';
 
 @Module({
-  imports: [CommonModule, 
-    TypeOrmModule.forFeature([Review, ReviewEvent, ReviewNote, Application, StoreApp, User]),
+  imports: [
+    CommonModule,
+    StoresModule,
+    TypeOrmModule.forFeature([Review, ReviewEvent, ReviewNote, Application, StoreApp, StoreConnection, User]),
   ],
   controllers: [ReviewsController],
   providers: [ReviewsService],

@@ -1,5 +1,8 @@
 import jwt from 'jsonwebtoken';
+import { normalizeCountryCode } from '../utils/country';
 import {
+  AppMetaInput,
+  AppMetaResult,
   DecryptedCredential,
   FetchReviewsInput,
   FetchReviewsResult,
@@ -41,10 +44,12 @@ export class AppleStoreAdapter implements StoreReviewAdapter {
     const issuerId = requireString(credential, 'issuerId');
     const keyId = requireString(credential, 'keyId');
     const privateKey = requireString(credential, 'privateKey').replace(/\\n/g, '\n');
+    // jsonwebtoken 只要 options 里出现 subject 字段就要求是字符串，null/undefined 都会抛错，必须条件展开
+    const vendorNumber = optionalString(credential, 'vendorNumber');
     return jwt.sign({}, privateKey, {
       algorithm: 'ES256',
       issuer: issuerId,
-      subject: optionalString(credential, 'vendorNumber') ?? undefined,
+      ...(vendorNumber ? { subject: vendorNumber } : {}),
       audience: 'appstoreconnect-v1',
       keyid: keyId,
       expiresIn: '15m',
@@ -116,7 +121,7 @@ export class AppleStoreAdapter implements StoreReviewAdapter {
         title: attributes.title ?? null,
         content: attributes.body ?? null,
         authorName: attributes.reviewerNickname ?? null,
-        countryCode: attributes.territory ?? storeApp.countryCode ?? null,
+        countryCode: normalizeCountryCode(attributes.territory ?? storeApp.countryCode),
         languageCode: null,
         appVersion: null,
         device: null,
@@ -140,8 +145,40 @@ export class AppleStoreAdapter implements StoreReviewAdapter {
     };
   }
 
-  private extractCursor(link: string): string | null {
+  /**
+   * iTunes Lookup 是 Apple 官方公开接口，返回商店页面展示的平均分与评分人数；
+   * App Store Connect API 本身不提供聚合评分。
+   */
+  async fetchAppMeta(input: AppMetaInput): Promise<AppMetaResult | null> {
+    const { storeApp } = input;
+    const country = (input.countryCode || storeApp.countryCode || 'US').toLowerCase();
+    const query = /^\d+$/.test(storeApp.externalAppId)
+      ? `id=${storeApp.externalAppId}`
+      : `bundleId=${encodeURIComponent(storeApp.externalAppId)}`;
     try {
+      const response = await fetchWithTimeout(
+        `https://itunes.apple.com/lookup?${query}&country=${country}`,
+        { headers: { Accept: 'application/json' } },
+        10000,
+      );
+      if (!response.ok) return null;
+      const payload = (await response.json()) as {
+        resultCount?: number;
+        results?: Array<{ averageUserRating?: number; userRatingCount?: number }>;
+      };
+      const item = payload.results?.[0];
+      if (!item) return null;
+      return {
+        rating: typeof item.averageUserRating === 'number' ? Number(item.averageUserRating.toFixed(2)) : null,
+        ratingCount: typeof item.userRatingCount === 'number' ? item.userRatingCount : null,
+        source: 'itunes-lookup',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private extractCursor(link: string): string | null {    try {
       const url = new URL(link, 'https://api.appstoreconnect.apple.com');
       return url.searchParams.get('cursor');
     } catch {

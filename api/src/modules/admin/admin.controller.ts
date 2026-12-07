@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -16,8 +17,8 @@ import type { AdminContext } from '../../common/types/request.types';
 import {
   AdminApplicationQueryDto,
   AdminAuditLogQueryDto,
-  AdminNotificationQueryDto,
-  AdminReviewQueryDto,
+  AdminRangeQueryDto,
+  AdminResetPasswordDto,
   AdminTaskQueryDto,
   AdminUserQueryDto,
   AdminWorkspaceQueryDto,
@@ -48,6 +49,17 @@ export class AdminController {
     return this.admin.listUsers(query);
   }
 
+  @Post('users/:id/reset-password')
+  @HttpCode(200)
+  resetUserPassword(
+    @Param('id') id: string,
+    @Body() dto: AdminResetPasswordDto,
+    @CurrentAdmin() admin: AdminContext,
+    @Req() request: Request,
+  ) {
+    return this.admin.resetUserPassword(id, dto, auditMeta(admin, request));
+  }
+
   @Get('workspaces')
   listWorkspaces(@Query() query: AdminWorkspaceQueryDto) {
     return this.admin.listWorkspaces(query);
@@ -56,11 +68,6 @@ export class AdminController {
   @Get('applications')
   listApplications(@Query() query: AdminApplicationQueryDto) {
     return this.admin.listApplications(query);
-  }
-
-  @Get('reviews')
-  listReviews(@Query() query: AdminReviewQueryDto) {
-    return this.admin.listReviews(query);
   }
 
   @Get('review-tasks')
@@ -83,14 +90,19 @@ export class AdminController {
     return this.admin.retryTask(id, auditMeta(admin, request));
   }
 
-  @Get('integrations')
-  integrations() {
-    return this.admin.integrations();
+  @Get('content-stats')
+  contentStats(@Query() query: AdminRangeQueryDto) {
+    return this.admin.contentStats(query);
   }
 
-  @Get('notifications')
-  listNotifications(@Query() query: AdminNotificationQueryDto) {
-    return this.admin.listNotifications(query);
+  @Get('sync-health')
+  syncHealth() {
+    return this.admin.syncHealth();
+  }
+
+  @Get('notification-stats')
+  notificationStats(@Query() query: AdminRangeQueryDto) {
+    return this.admin.notificationStats(query);
   }
 
   @Post('notifications/:id/retry')

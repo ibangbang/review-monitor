@@ -4,40 +4,151 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222 25% 12%;
+    /*
+     * ReviewMonitor 设计系统（shadcn/ui token 层）
+     * 语录：中性偏暖的纸感底色 + 纯白内容面 + 极细描边，靠层级与留白而不是阴影堆叠。
+     */
+    --background: 45 15% 97.5%;
+    --foreground: 240 6% 10%;
     --card: 0 0% 100%;
-    --card-foreground: 222 25% 12%;
-    --primary: 231 65% 52%;
+    --card-foreground: 240 6% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 6% 10%;
+    --primary: 240 6% 10%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 220 18% 96%;
-    --secondary-foreground: 222 20% 25%;
-    --muted: 220 16% 96%;
-    --muted-foreground: 220 10% 45%;
-    --accent: 231 70% 96%;
-    --accent-foreground: 231 55% 35%;
-    --destructive: 0 72% 51%;
+    --secondary: 45 12% 96%;
+    --secondary-foreground: 240 6% 12%;
+    --muted: 45 12% 96%;
+    --muted-foreground: 30 5% 44%;
+    --accent: 45 12% 95%;
+    --accent-foreground: 240 6% 10%;
+    --destructive: 0 66% 47%;
     --destructive-foreground: 0 0% 100%;
-    --success: 152 55% 38%;
-    --warning: 32 90% 48%;
-    --star: 42 92% 52%;
-    --border: 220 15% 90%;
-    --input: 220 15% 88%;
-    --ring: 231 65% 52%;
-    --radius: 0.6rem;
+    --success: 156 55% 30%;
+    --warning: 32 85% 40%;
+    --star: 38 92% 48%;
+    --border: 36 8% 90%;
+    --input: 36 8% 88%;
+    --ring: 240 6% 10%;
+    --radius: 0.625rem;
+
+    --chart-1: 240 6% 12%;
+    --chart-2: 30 5% 48%;
+    --chart-3: 36 8% 74%;
+    --chart-4: 38 92% 52%;
+    --chart-5: 156 55% 32%;
+
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 30 5% 34%;
+    --sidebar-primary: 240 6% 10%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 45 12% 96%;
+    --sidebar-accent-foreground: 240 6% 10%;
+    --sidebar-border: 36 8% 91%;
+    --sidebar-ring: 240 6% 10%;
+  }
+
+  .dark {
+    --background: 240 6% 8%;
+    --foreground: 45 10% 96%;
+    --card: 240 5% 11%;
+    --card-foreground: 45 10% 96%;
+    --popover: 240 5% 11%;
+    --popover-foreground: 45 10% 96%;
+    --primary: 45 10% 96%;
+    --primary-foreground: 240 6% 10%;
+    --secondary: 240 4% 16%;
+    --secondary-foreground: 45 10% 96%;
+    --muted: 240 4% 16%;
+    --muted-foreground: 40 5% 64%;
+    --accent: 240 4% 18%;
+    --accent-foreground: 45 10% 96%;
+    --destructive: 0 62% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 156 45% 55%;
+    --warning: 32 85% 62%;
+    --star: 38 92% 60%;
+    --border: 240 4% 20%;
+    --input: 240 4% 22%;
+    --ring: 45 10% 80%;
+
+    --chart-1: 45 12% 92%;
+    --chart-2: 40 6% 62%;
+    --chart-3: 240 4% 42%;
+    --chart-4: 38 92% 62%;
+    --chart-5: 156 45% 58%;
+
+    --sidebar-background: 240 5% 9%;
+    --sidebar-foreground: 40 5% 78%;
+    --sidebar-primary: 45 10% 96%;
+    --sidebar-primary-foreground: 240 6% 10%;
+    --sidebar-accent: 240 4% 16%;
+    --sidebar-accent-foreground: 45 10% 96%;
+    --sidebar-border: 240 4% 18%;
+    --sidebar-ring: 45 10% 80%;
   }
 
   * {
     @apply border-border;
   }
 
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    font-feature-settings: 'cv11', 'ss01';
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-medium tracking-[-0.015em];
+    text-wrap: balance;
   }
 
   ::selection {
-    @apply bg-primary/15;
+    @apply bg-foreground/10;
+  }
+
+  /* 原生控件（select 下拉、date input）跟设计系统对齐 */
+  select,
+  input[type='date'] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums,
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* 页面小节标题上方的小字标签 */
+  .micro-label {
+    @apply text-[11px] font-medium uppercase leading-4 tracking-[0.07em] text-muted-foreground;
+  }
+
+  /* 内容面：白卡 + 极细描边，悬浮时只加深描边，不做位移动画 */
+  .surface {
+    @apply rounded-xl border border-border bg-card;
+  }
+
+  .surface-interactive {
+    @apply surface transition-colors duration-150 hover:border-foreground/20;
+  }
+
+  /* 数值：等宽数字 + 紧字距，避免数字跳动 */
+  .metric-value {
+    @apply text-[1.75rem] font-semibold leading-none tracking-[-0.02em] tabular-nums;
+  }
+
+  /* 细分割线（比 border 更克制） */
+  .hairline {
+    @apply h-px w-full bg-border/70;
   }
 }
 
@@ -46,7 +157,49 @@
     scrollbar-width: thin;
     scrollbar-color: hsl(var(--border)) transparent;
   }
-  .card-surface {
-    @apply rounded-lg border bg-card shadow-subtle;
+
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: hsl(var(--border));
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* ── Sidebar 细节（官方组件用 data-* 标记，这里统一收口，避免逐处改组件） ── */
+@layer components {
+  [data-sidebar='group-label'] {
+    @apply h-7 px-2 text-[11px] font-medium uppercase leading-7 tracking-[0.07em] text-muted-foreground/80;
+  }
+
+  [data-sidebar='menu-button'] {
+    @apply h-8 gap-2.5 rounded-md px-2 text-[13px] font-normal text-sidebar-foreground/90;
+  }
+
+  [data-sidebar='menu-button']:hover {
+    @apply bg-sidebar-accent text-sidebar-accent-foreground;
+  }
+
+  [data-sidebar='menu-button'][data-active='true'] {
+    @apply bg-sidebar-accent font-medium text-sidebar-accent-foreground;
+  }
+
+  [data-sidebar='menu-button'][data-active='true'] svg {
+    @apply text-foreground;
+  }
+
+  [data-sidebar='menu-button'] svg {
+    @apply size-4 shrink-0 text-muted-foreground;
+  }
+
+  [data-sidebar='menu-badge'] {
+    @apply rounded-full px-1.5 text-[11px] tabular-nums;
   }
 }

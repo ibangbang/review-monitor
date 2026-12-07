@@ -72,22 +72,6 @@ export type AdminApplication = {
   createdAt: string;
 };
 
-export type ReviewStatus = 'unprocessed' | 'processing' | 'resolved' | 'ignored';
-
-export type AdminReview = {
-  id: string;
-  rating: number;
-  title: string | null;
-  contentExcerpt: string;
-  storeType: string;
-  internalStatus: ReviewStatus;
-  countryCode: string | null;
-  appVersion: string | null;
-  sourceCreatedAt: string;
-  application: { id: string; name: string } | null;
-  workspace: { id: string; name: string } | null;
-};
-
 export type TaskStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 export type TaskAttempt = {
@@ -138,57 +122,70 @@ export type IntegrationSummary = {
   storeApps: number;
 };
 
-export type IntegrationConnection = {
-  id: string;
-  storeType: string;
-  name: string;
-  status: string;
-  workspace: { id: string; name: string } | null;
-  lastValidatedAt: string | null;
-  lastErrorCode: string | null;
-  lastErrorMessage: string | null;
-  storeAppCount: number;
-  latestSyncError: { code: string | null; message: string | null; at: string | null } | null;
-  createdAt: string;
+export type RangeDays = 7 | 30 | 90;
+
+export type ContentStats = {
+  asOf: string;
+  days: number;
+  totals: {
+    reviews: number;
+    lowRating: number;
+    lowRatingRatio: number;
+    averageRating: number;
+    reviewsInRange: number;
+    applications: number;
+    storeApps: number;
+    workspaces: number;
+    reviews24h: number;
+  };
+  ratingDistribution: Array<{ rating: number; count: number; ratio: number }>;
+  byStore: Array<{ storeType: string; label: string; reviews: number; lowRating: number; averageRating: number }>;
+  byCountry: Array<{ countryCode: string; reviews: number; lowRating: number }>;
+  trend: Array<{ bucket: string; reviews: number; lowRating: number }>;
+  byStatus: Array<{ status: string; count: number }>;
 };
 
-export type Integrations = {
+export type SyncHealth = {
   asOf: string;
-  summary: IntegrationSummary[];
-  connections: IntegrationConnection[];
+  connections: {
+    total: number;
+    active: number;
+    invalid: number;
+    byStatus: Array<{ status: string; count: number }>;
+    byStore: IntegrationSummary[];
+  };
+  syncConfigs: {
+    total: number;
+    enabled: number;
+    neverSynced: number;
+    syncedLast24h: number;
+    staleOver7d: number;
+    lastSyncedAt: string | null;
+  };
+  failedTasks24h: number;
+  topErrors: Array<{ errorCode: string; count: number; lastAt: string | null }>;
+};
+
+export type NotificationStats = {
+  asOf: string;
+  days: number;
+  totals: { total: number; sent: number; failed: number; pending: number };
+  byStatus: Array<{ status: string; count: number }>;
+  byChannel: Array<{ channelType: string; total: number; sent: number; failed: number; pending: number }>;
+  topErrors: Array<{ errorCode: string; count: number; lastAt: string | null }>;
+  recentFailures: Array<{
+    id: string;
+    status: string;
+    attempts: number;
+    maxAttempts: number;
+    errorCode: string;
+    nextRetryAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
 };
 
 export type OutboxStatus = 'pending' | 'running' | 'sent' | 'failed' | 'cancelled';
-
-export type AdminNotification = {
-  id: string;
-  eventType: string;
-  status: OutboxStatus;
-  attempts: number;
-  maxAttempts: number;
-  sentAt: string | null;
-  nextRetryAt: string | null;
-  errorCode: string | null;
-  errorMessage: string | null;
-  payload: {
-    eventType?: string;
-    title?: string;
-    message?: string;
-    rating?: number;
-    ratingStars?: string;
-    reviewId?: string;
-    ruleName?: string;
-    applicationName?: string;
-    storeLabel?: string;
-    authorName?: string;
-    countryCode?: string;
-    reviewTitle?: string;
-    url?: string | null;
-  } | null;
-  channel: { id: string; name: string; channelType: string } | null;
-  workspace: { id: string; name: string } | null;
-  createdAt: string;
-};
 
 export type SystemHealth = {
   asOf: string;

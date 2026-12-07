@@ -106,8 +106,8 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 - workspace_id；
 - name；
 - icon_url；
-- bundle_id；
-- package_name；
+- bundle_id（历史字段）；
+- package_name（历史字段，Google Play 包名可兜底）；
 - description；
 - status；
 - created_at；
@@ -115,7 +115,28 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 
 索引：`(workspace_id, status)`。
 
-### 3.6 store_apps
+### 3.6 application_stores
+
+应用在各商店的上架配置（一个应用 × 一个市场一行，可单独配置、停用、移除）。
+
+- id；
+- public_id；
+- workspace_id；
+- application_id；
+- store_type（apple / google / huawei / mock …）；
+- external_app_id（该市场的商店应用 ID；空串表示已配置但未填写）；
+- display_name（商店里显示的应用名，可空）；
+- store_url（商店详情页链接，可空）；
+- icon_url（可空）；
+- status（active / disabled）；
+- created_at；
+- updated_at。
+
+索引：唯一 `(application_id, store_type)`、`(workspace_id, store_type)`。
+
+同步策略（`store_apps.external_app_id`）由这里推导；新增市场只需要新增 `store_type` 取值，不改表结构。
+
+### 3.7 store_apps
 
 具体市场中的应用条目。
 
@@ -136,7 +157,7 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 
 唯一约束建议：`(store_type, store_connection_id, external_app_id, country_code)`，需根据各市场应用 ID 和地区语义调整。索引：`(workspace_id, application_id)`、`(workspace_id, store_type)`。
 
-### 3.7 store_sync_configs
+### 3.8 store_sync_configs
 
 - id；
 - workspace_id；
@@ -155,7 +176,7 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 
 唯一约束：`store_app_id`。索引：`(enabled, next_sync_at)`、`(workspace_id, enabled)`。
 
-### 3.8 reviews
+### 3.9 reviews
 
 - id；
 - public_id；
@@ -195,7 +216,7 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 
 评价正文全文检索可先用 MySQL FULLTEXT；若后续搜索需求复杂再评估专用搜索引擎。
 
-### 3.9 review_events
+### 3.10 review_events
 
 记录评价变化：
 - id；
@@ -209,7 +230,7 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 
 索引：`(workspace_id, review_id, created_at)`。
 
-### 3.10 review_notes
+### 3.11 review_notes
 
 - id；
 - workspace_id；
@@ -221,7 +242,7 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 
 索引：`(workspace_id, review_id, created_at)`。
 
-### 3.11 review_tasks
+### 3.12 review_tasks
 
 - id；
 - public_id；
@@ -255,7 +276,7 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 
 建议增加 `review_task_attempts` 表保留每次执行尝试的开始时间、结束时间、错误和统计，避免主任务表只保留最后一次错误。
 
-### 3.12 review_task_attempts
+### 3.13 review_task_attempts
 
 - id；
 - task_id；
@@ -274,7 +295,7 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 
 唯一约束：`(task_id, attempt_no)`。
 
-### 3.13 notification_channels
+### 3.14 notification_channels
 
 - id；
 - public_id；
@@ -288,7 +309,7 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 - created_at；
 - updated_at。
 
-### 3.14 notification_rules
+### 3.15 notification_rules
 
 - id；
 - workspace_id；
@@ -302,7 +323,7 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 - created_at；
 - updated_at。
 
-### 3.15 notification_outbox
+### 3.16 notification_outbox
 
 - id；
 - public_id；
@@ -324,17 +345,17 @@ MVP 可只开放 Owner 使用，但保留成员模型。
 
 唯一约束：`(workspace_id, dedupe_key, channel_id)`。索引：`(status, next_retry_at)`、`(status, locked_until)`。
 
-### 3.16 notification_logs
+### 3.17 notification_logs
 
 可选。若 Outbox 已保留完整尝试信息，可使用 `notification_attempts` 取代重复日志表。推荐采用：
 - notification_attempts：每次实际发送的结果；
 - notification_outbox：当前状态和待发送内容。
 
-### 3.17 admin_users / admin_sessions
+### 3.18 admin_users / admin_sessions
 
 Dash 管理员建议独立身份体系，MVP 可通过受控管理员账号表实现，不要把普通用户角色简单提升为平台管理员。
 
-### 3.18 audit_logs
+### 3.19 audit_logs
 
 - id；
 - admin_user_id 或 actor_user_id；

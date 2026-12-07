@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Mail, ShieldCheck } from 'lucide-react';
 import { useSession } from '@/store/session';
 import { updateProfile } from '@/lib/api/auth';
 import { qk } from '@/lib/queryKeys';
@@ -7,6 +8,7 @@ import { PageHeader, SectionCard } from '@/components/common/page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/components/ui/toast';
 import { formatDate } from '@/lib/utils';
 
@@ -35,12 +37,31 @@ export function SettingsProfilePage() {
     onError: (cause: unknown) => setError(cause instanceof Error ? cause.message : '保存失败'),
   });
 
+  const initial = (user?.displayName ?? user?.email ?? '?').slice(0, 1).toUpperCase();
+  const dirty = displayName.trim() !== (user?.displayName ?? '');
+
   return (
     <div>
-      <PageHeader title="个人资料" description="管理你的显示名称与工作区成员身份。" />
+      <PageHeader
+        title="个人资料"
+        description="管理你的显示名称与工作区成员身份。"
+      />
 
-      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
-        <SectionCard title="基本信息" description="显示名称会展示在评价备注与团队成员列表中。">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <SectionCard title="基本信息" description="显示名称会展示在评论备注与团队成员列表中。">
+          <div className="mb-4 flex items-center gap-3.5 border-b border-border/60 pb-4">
+            <span className="flex size-11 items-center justify-center rounded-full border border-border/70 bg-muted text-[15px] font-semibold text-foreground/70">
+              {initial}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[14px] font-semibold">{user?.displayName ?? '未命名'}</p>
+              <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] text-muted-foreground">
+                <Mail className="size-3" />
+                {user?.email ?? '—'}
+              </p>
+            </div>
+          </div>
+
           <form
             className="space-y-4"
             onSubmit={(event) => {
@@ -69,16 +90,17 @@ export function SettingsProfilePage() {
               </Label>
               <Input id="email" value={user?.email ?? ''} readOnly disabled />
             </div>
-            {error ? <p className="text-xs text-destructive">{error}</p> : null}
-            <div className="flex items-center gap-2">
-              <Button type="submit" loading={mutation.isPending}>
+            {error ? <p className="text-[12px] text-destructive">{error}</p> : null}
+            <div className="flex items-center gap-2 pt-1">
+              <Button type="submit" size="sm" loading={mutation.isPending} disabled={!dirty}>
                 保存修改
               </Button>
               <Button
                 type="button"
+                size="sm"
                 variant="ghost"
                 onClick={() => setDisplayName(user?.displayName ?? '')}
-                disabled={mutation.isPending}
+                disabled={mutation.isPending || !dirty}
               >
                 重置
               </Button>
@@ -86,22 +108,46 @@ export function SettingsProfilePage() {
           </form>
         </SectionCard>
 
-        <SectionCard title="工作区成员身份" description={`账号创建于 ${user ? formatDate(user.createdAt) : '—'}`}>
-          <ul className="divide-y">
-            {workspaces.map((workspace) => (
-              <li key={workspace.publicId} className="flex items-center justify-between gap-3 py-2.5 first:pt-0">
-                <div>
-                  <p className="text-sm font-medium">{workspace.name}</p>
-                  <p className="text-[11px] text-muted-foreground">加入于 {formatDate(workspace.joinedAt)}</p>
-                </div>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                  {ROLE_LABELS[workspace.role] ?? workspace.role}
-                </span>
-              </li>
-            ))}
-            {!workspaces.length ? <li className="py-3 text-xs text-muted-foreground">尚未加入任何工作区</li> : null}
-          </ul>
-        </SectionCard>
+        <div className="flex flex-col gap-4">
+          <SectionCard title="工作区成员身份" bodyClassName="px-0 py-1.5">
+            <ul>
+              {workspaces.map((workspace) => (
+                <li
+                  key={workspace.publicId}
+                  className="flex items-center justify-between gap-3 border-b border-border/60 px-5 py-2.5 last:border-0"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-medium">{workspace.name}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">加入于 {formatDate(workspace.joinedAt)}</p>
+                  </div>
+                  <Badge tone="muted">{ROLE_LABELS[workspace.role] ?? workspace.role}</Badge>
+                </li>
+              ))}
+              {!workspaces.length ? (
+                <li className="px-5 py-3 text-[12px] text-muted-foreground">尚未加入任何工作区</li>
+              ) : null}
+            </ul>
+          </SectionCard>
+
+          <SectionCard title="账号信息" bodyClassName="py-4">
+            <dl className="space-y-2.5 text-[12.5px]">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">账号 ID</dt>
+                <dd className="truncate font-mono text-[11px]">{user?.id ?? '—'}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">注册时间</dt>
+                <dd className="tabular-nums">{user ? formatDate(user.createdAt) : '—'}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">登录方式</dt>
+                <dd className="flex items-center gap-1.5">
+                  <ShieldCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" /> 邮箱 + 密码
+                </dd>
+              </div>
+            </dl>
+          </SectionCard>
+        </div>
       </div>
     </div>
   );

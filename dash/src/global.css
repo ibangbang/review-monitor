@@ -11,11 +11,7 @@ body {
   height: 56px; padding: 0 18px; overflow: hidden; white-space: nowrap;
   border-bottom: 1px solid var(--color-border-2);
 }
-.dash-logo-mark {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border-radius: 6px; flex: none;
-  background: rgb(var(--primary-6)); color: #fff; font-size: 12px; font-weight: 700;
-}
+.dash-logo-mark { display: block; width: 26px; height: 26px; border-radius: 6px; flex: none; }
 .dash-logo-text { font-weight: 600; font-size: 15px; }
 .dash-header {
   display: flex; align-items: center; justify-content: space-between;

@@ -1,0 +1,338 @@
+{
+  "images": [
+    {
+      "filename": "AppIcon-16.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "16x16",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-32.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "16x16",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-32.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "32x32",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-64.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "32x32",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-128.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "128x128",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-256.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "128x128",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-256.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "256x256",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-512.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "256x256",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-512.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "512x512",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-1024.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "512x512",
+      "platform": "mac"
+    },
+    {
+      "filename": "AppIcon-16-dark.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "16x16",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-32-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "16x16",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-32-dark.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "32x32",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-64-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "32x32",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-128-dark.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "128x128",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-256-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "128x128",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-256-dark.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "256x256",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-512-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "256x256",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-512-dark.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "512x512",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-1024-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "512x512",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-16-tinted.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "16x16",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-32-tinted.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "16x16",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-32-tinted.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "32x32",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-64-tinted.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "32x32",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-128-tinted.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "128x128",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-256-tinted.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "128x128",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-256-tinted.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "256x256",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-512-tinted.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "256x256",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-512-tinted.png",
+      "idiom": "mac",
+      "scale": "1x",
+      "size": "512x512",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    },
+    {
+      "filename": "AppIcon-1024-tinted.png",
+      "idiom": "mac",
+      "scale": "2x",
+      "size": "512x512",
+      "platform": "mac",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "tinted"
+        }
+      ]
+    }
+  ],
+  "info": {
+    "author": "iconmaker",
+    "version": 1
+  }
+}

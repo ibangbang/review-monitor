@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellPlus, BellRing, Plus, Send, Trash2, Webhook } from 'lucide-react';
+import { BellPlus, BellRing, MessageSquare, Plus, Send, Trash2, Webhook } from 'lucide-react';
 import { useActiveWorkspace, useCanManage } from '@/store/session';
 import { qk } from '@/lib/queryKeys';
 import {
+  clearNotificationHistory,
   createChannel,
   createRule,
   deleteChannel,
@@ -16,24 +17,50 @@ import {
   updateRule,
 } from '@/lib/api/notifications';
 import { fetchApplications } from '@/lib/api/applications';
-import type { NotificationChannel, NotificationRule } from '@/types/api';
+import type { ChannelType, NotificationChannel, NotificationRule } from '@/types/api';
 import { PageHeader, SectionCard, LoadingBlock } from '@/components/common/page';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { Label, FieldError } from '@/components/ui/label';
+import { SegmentedGroup, SegmentedItem, ToggleChip } from '@/components/ui/segmented';
 import { Badge } from '@/components/ui/badge';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogFooter } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useToast } from '@/components/ui/toast';
-import { cn, formatDate, formatRelative } from '@/lib/utils';
+import { formatDate, formatRelative } from '@/lib/utils';
+
+const DEFAULT_CHANNEL_NAMES: Record<ChannelType, string> = {
+  telegram: 'Telegram 通知',
+  webhook: 'Webhook 通知',
+  feishu: '飞书通知',
+};
+
+const CHANNEL_LABELS: Record<string, string> = {
+  telegram: 'Telegram',
+  webhook: 'Webhook',
+  feishu: '飞书',
+};
+
+/** 老数据里飞书机器人被存成 webhook 渠道，按地址域名显示为飞书。 */
+function channelKind(channel: NotificationChannel): ChannelType {
+  if (channel.channelType !== 'webhook') return channel.channelType;
+  const url = String(channel.configPreview?.url ?? '');
+  return /^https:\/\/(open\.feishu\.cn|open\.larksuite\.com)\//.test(url) ? 'feishu' : 'webhook';
+}
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
-  'review.created': '新评价',
-  'review.updated': '评价更新',
+  'review.created': '新评论',
+  'review.updated': '评论更新',
+  'review.spike': '差评激增',
+  'review.digest': '每日摘要',
   'sync.failed': '同步失败',
   'auth.invalid': '凭据失效',
 };
+
+/** spike/digest 是「窗口 + 阈值」型规则，其余是「逐条评论」型。 */
+const isWindowEvent = (eventType: string) =>
+  eventType === 'review.spike' || eventType === 'review.digest';
 
 const HISTORY_STATUS: Record<string, { label: string; tone: 'success' | 'warning' | 'danger' | 'muted' }> = {
   sent: { label: '已发送', tone: 'success' },
@@ -49,7 +76,6 @@ export function NotificationsPage() {
   const canManage = useCanManage();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'channels' | 'rules' | 'history'>('channels');
   const [channelOpen, setChannelOpen] = useState(false);
   const [ruleOpen, setRuleOpen] = useState(false);
 
@@ -74,7 +100,16 @@ export function NotificationsPage() {
   const historyQuery = useQuery({
     queryKey: qk.history(workspaceId ?? '', { pageSize: 30 }),
     queryFn: () => fetchNotificationHistory({ pageSize: 30 }, workspaceId as string),
-    enabled: Boolean(workspaceId) && tab === 'history',
+    enabled: Boolean(workspaceId),
+  });
+
+  const clearHistory = useMutation({
+    mutationFn: () => clearNotificationHistory(workspaceId as string),
+    onSuccess: (result) => {
+      toast.push('success', result.deleted ? `已清空 ${result.deleted} 条记录` : '没有可清空的记录');
+      queryClient.invalidateQueries({ queryKey: qk.history(workspaceId ?? '', { pageSize: 30 }) });
+    },
+    onError: (error: unknown) => toast.push('error', error instanceof Error ? error.message : '清空失败'),
   });
 
   const invalidateChannels = () => queryClient.invalidateQueries({ queryKey: ['notification-channels'] });
@@ -83,8 +118,12 @@ export function NotificationsPage() {
   const testMutation = useMutation({
     mutationFn: (id: string) => testChannel(id, workspaceId as string),
     onSuccess: (result) => {
-      if (result.sent) toast.push('success', '测试消息已发送');
-      else toast.push('error', result.message ?? '测试发送失败');
+      if (result.success) {
+        toast.push('success', '测试消息已发送，请到群聊确认');
+      } else {
+        const detail = [result.errorCode, result.errorMessage].filter(Boolean).join('：');
+        toast.push('error', detail || '测试发送失败');
+      }
       invalidateChannels();
     },
     onError: (error: unknown) => toast.push('error', error instanceof Error ? error.message : '测试发送失败'),
@@ -123,58 +162,42 @@ export function NotificationsPage() {
   });
 
   return (
-    <div>
+    <div className="space-y-4">
       <PageHeader
         title="通知"
-        description="低星评价与同步异常可即时推送到 Telegram 群组或企业 Webhook。"
-        meta="通知与采集解耦：发送失败会自动重试，不会影响评价采集"
+        description="低星评论与同步异常可即时推送到 Telegram 群组或企业 Webhook。"
+        meta="通知与采集解耦：发送失败会自动重试，不会影响评论采集"
         actions={
           canManage ? (
             <>
-              <Button variant="outline" onClick={() => setChannelOpen(true)}>
-                <Plus className="h-4 w-4" /> 通知渠道
+              <Button size="sm" variant="outline" onClick={() => setChannelOpen(true)}>
+                <Plus /> 通知渠道
               </Button>
-              <Button onClick={() => setRuleOpen(true)}>
-                <BellPlus className="h-4 w-4" /> 通知规则
+              <Button size="sm" onClick={() => setRuleOpen(true)}>
+                <BellPlus /> 通知规则
               </Button>
             </>
           ) : null
         }
       />
 
-      <div className="mb-4 inline-flex rounded-lg border p-0.5 text-xs">
-        {[
-          { key: 'channels', label: `渠道 ${channelsQuery.data?.length ?? 0}` },
-          { key: 'rules', label: `规则 ${rulesQuery.data?.length ?? 0}` },
-          { key: 'history', label: '发送记录' },
-        ].map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setTab(item.key as typeof tab)}
-            className={cn(
-              'rounded-md px-3 py-1.5 transition-colors',
-              tab === item.key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted',
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
 
-      {tab === 'channels' ? (
-        <SectionCard title="通知渠道" description="Telegram 机器人或 Webhook 地址">
+        <SectionCard
+          title="通知渠道"
+          description="飞书 / Telegram 机器人或 Webhook 地址"
+          bodyClassName={channelsQuery.data?.length ? 'p-0' : undefined}
+        >
           {channelsQuery.isLoading ? (
             <LoadingBlock rows={3} />
           ) : !channelsQuery.data?.length ? (
             <EmptyState
               icon={BellRing}
               title="还没有通知渠道"
-              description="添加 Telegram 机器人或 Webhook，即可接收低星评价提醒。"
+              description="添加飞书、Telegram 机器人或 Webhook，即可接收低星评论与告警。"
               action={
                 canManage ? (
                   <Button size="sm" onClick={() => setChannelOpen(true)}>
-                    <Plus className="h-3.5 w-3.5" /> 添加渠道
+                    <Plus /> 添加渠道
                   </Button>
                 ) : undefined
               }
@@ -182,20 +205,29 @@ export function NotificationsPage() {
           ) : (
             <ul className="divide-y">
               {channelsQuery.data.map((channel: NotificationChannel) => (
-                <li key={channel.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <li key={channel.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 first:pt-3.5 last:pb-3.5">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-muted-foreground">
-                        {channel.channelType === 'telegram' ? <Send className="h-3.5 w-3.5" /> : <Webhook className="h-3.5 w-3.5" />}
+                        {channelKind(channel) === 'telegram' ? (
+                          <Send className="h-3.5 w-3.5" />
+                        ) : channelKind(channel) === 'feishu' ? (
+                          <MessageSquare className="h-3.5 w-3.5" />
+                        ) : (
+                          <Webhook className="h-3.5 w-3.5" />
+                        )}
                       </span>
-                      <p className="truncate text-sm font-medium">{channel.name}</p>
-                      <Badge tone="muted">{channel.channelType === 'telegram' ? 'Telegram' : 'Webhook'}</Badge>
+                      <p className="truncate text-[13px] font-medium">{channel.name}</p>
+                      <Badge tone="muted">{CHANNEL_LABELS[channelKind(channel)]}</Badge>
                       {!channel.enabled ? <Badge tone="muted">已停用</Badge> : null}
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                       {channel.channelType === 'telegram'
                         ? `Chat ${String(channel.configPreview.chatId ?? '—')} · Token ${String(channel.configPreview.botToken ?? '')}`
                         : String(channel.configPreview.url ?? '—')}
+                      {channel.channelType === 'feishu' && channel.configPreview.secret
+                        ? ' · 已开启签名校验'
+                        : ''}
                       {channel.lastTestedAt ? ` · 最近测试 ${formatRelative(channel.lastTestedAt)}` : ''}
                     </p>
                   </div>
@@ -208,7 +240,7 @@ export function NotificationsPage() {
                       />
                       <Button
                         variant="outline"
-                        size="sm"
+                        size="xs"
                         loading={testMutation.isPending && testMutation.variables === channel.id}
                         onClick={() => testMutation.mutate(channel.id)}
                       >
@@ -216,13 +248,13 @@ export function NotificationsPage() {
                       </Button>
                       <Button
                         variant="ghost"
-                        size="icon"
+                        size="icon-xs"
                         aria-label="删除渠道"
                         onClick={() => {
                           if (window.confirm('删除渠道会同时从规则中移除，确认删除？')) deleteChannelMutation.mutate(channel.id);
                         }}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 />
                       </Button>
                     </div>
                   ) : null}
@@ -231,21 +263,23 @@ export function NotificationsPage() {
             </ul>
           )}
         </SectionCard>
-      ) : null}
 
-      {tab === 'rules' ? (
-        <SectionCard title="通知规则" description="按事件与评分范围筛选，可限定应用与渠道">
+        <SectionCard
+          title="通知规则"
+          description="按事件与评分范围筛选，可限定应用与渠道"
+          bodyClassName={rulesQuery.data?.length ? 'p-0' : undefined}
+        >
           {rulesQuery.isLoading ? (
             <LoadingBlock rows={3} />
           ) : !rulesQuery.data?.length ? (
             <EmptyState
               icon={BellPlus}
               title="还没有通知规则"
-              description="例如：新评价中 1–2 星，推送到运营群。"
+              description="例如：新评论中 1–2 星，推送到运营群。"
               action={
                 canManage ? (
                   <Button size="sm" onClick={() => setRuleOpen(true)}>
-                    <Plus className="h-3.5 w-3.5" /> 添加规则
+                    <Plus /> 添加规则
                   </Button>
                 ) : undefined
               }
@@ -253,16 +287,20 @@ export function NotificationsPage() {
           ) : (
             <ul className="divide-y">
               {rulesQuery.data.map((rule: NotificationRule) => (
-                <li key={rule.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <li key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 first:pt-3.5 last:pb-3.5">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <p className="truncate text-sm font-medium">{rule.name}</p>
+                      <p className="truncate text-[13px] font-medium">{rule.name}</p>
                       <Badge tone="primary">{EVENT_TYPE_LABELS[rule.eventType] ?? rule.eventType}</Badge>
                       {!rule.enabled ? <Badge tone="muted">已停用</Badge> : null}
                     </div>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      评分 {rule.minRating ?? 1}–{rule.maxRating ?? 5} 星 ·{' '}
-                      {rule.applicationIds?.length ? `${rule.applicationIds.length} 个应用` : '全部应用'} ·{' '}
+                      {rule.eventType === 'review.spike'
+                        ? `最近 ${rule.windowMinutes ?? 60} 分钟 ${rule.thresholdCount ?? 3} 条 ${rule.maxRating ?? 2} 星及以下 · `
+                        : rule.eventType === 'review.digest'
+                          ? `每 ${Math.round((rule.windowMinutes ?? 1440) / 60)} 小时汇总一次 · `
+                          : `评分 ${rule.minRating ?? 1}–${rule.maxRating ?? 5} 星 · `}
+                      {rule.applicationIds?.length ? `${rule.applicationIds.length} 个应用` : '全部应用'} ·{''}
                       {rule.channelIds?.length ?? channelsQuery.data?.length ?? 0} 个渠道
                     </p>
                   </div>
@@ -275,13 +313,13 @@ export function NotificationsPage() {
                       />
                       <Button
                         variant="ghost"
-                        size="icon"
+                        size="icon-xs"
                         aria-label="删除规则"
                         onClick={() => {
                           if (window.confirm('确认删除该规则？')) deleteRuleMutation.mutate(rule.id);
                         }}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 />
                       </Button>
                     </div>
                   ) : null}
@@ -290,10 +328,29 @@ export function NotificationsPage() {
             </ul>
           )}
         </SectionCard>
-      ) : null}
 
-      {tab === 'history' ? (
-        <SectionCard title="发送记录" description="最近 30 条通知投递结果">
+        <SectionCard
+          title="发送记录"
+          description="最近 30 条通知投递结果"
+          bodyClassName={historyQuery.data?.items.length ? 'p-0' : undefined}
+          action={
+            canManage ? (
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={!historyQuery.data?.items.length}
+                loading={clearHistory.isPending}
+                onClick={() => {
+                  if (window.confirm('确认清空发送记录？仅清除已结束（成功 / 失败 / 已取消）的记录，不影响排队中的通知。')) {
+                    clearHistory.mutate();
+                  }
+                }}
+              >
+                <Trash2 /> 清空记录
+              </Button>
+            ) : null
+          }
+        >
           {historyQuery.isLoading ? (
             <LoadingBlock rows={5} />
           ) : !historyQuery.data?.items.length ? (
@@ -303,15 +360,18 @@ export function NotificationsPage() {
               {historyQuery.data.items.map((item) => {
                 const status = HISTORY_STATUS[item.status] ?? { label: item.status, tone: 'muted' as const };
                 return (
-                  <li key={item.id} className="flex items-start justify-between gap-3 py-3">
+                  <li key={item.id} className="flex items-start justify-between gap-3 px-5 py-3 first:pt-3.5 last:pb-3.5">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{String(item.payload.title ?? item.eventType)}</p>
+                      <p className="truncate text-[13px] font-medium">{String(item.payload.title ?? item.eventType)}</p>
                       <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                        {item.channel?.name ?? '未知渠道'} · {EVENT_TYPE_LABELS[item.eventType] ?? item.eventType} ·{' '}
+                        {item.channel?.name ?? '未知渠道'} · {EVENT_TYPE_LABELS[item.eventType] ?? item.eventType} ·{''}
                         {formatDate(item.createdAt)}
                       </p>
                       {item.errorMessage ? (
-                        <p className="mt-0.5 text-[11px] text-red-600">
+                        <p
+                          className="mt-0.5 max-w-[62ch] truncate text-[11px] text-destructive"
+                          title={`${item.errorCode}：${item.errorMessage}`}
+                        >
                           {item.errorCode}：{item.errorMessage}
                         </p>
                       ) : null}
@@ -328,7 +388,6 @@ export function NotificationsPage() {
             </ul>
           )}
         </SectionCard>
-      ) : null}
 
       <ChannelDialog open={channelOpen} onClose={() => setChannelOpen(false)} workspaceId={workspaceId as string} />
       <RuleDialog
@@ -345,7 +404,7 @@ export function NotificationsPage() {
 function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose: () => void; workspaceId: string }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [channelType, setChannelType] = useState<'telegram' | 'webhook'>('telegram');
+  const [channelType, setChannelType] = useState<ChannelType>('telegram');
   const [name, setName] = useState('');
   const [botToken, setBotToken] = useState('');
   const [chatId, setChatId] = useState('');
@@ -358,7 +417,7 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
       createChannel(
         {
           channelType,
-          name: name.trim() || (channelType === 'telegram' ? 'Telegram 通知' : 'Webhook 通知'),
+          name: name.trim() || DEFAULT_CHANNEL_NAMES[channelType],
           config:
             channelType === 'telegram'
               ? { botToken: botToken.trim(), chatId: chatId.trim() }
@@ -386,7 +445,10 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
         return;
       }
     } else if (!url.trim()) {
-      setError('请填写 Webhook 地址');
+      setError(channelType === 'feishu' ? '请填写飞书机器人 Webhook 地址' : '请填写 Webhook 地址');
+      return;
+    } else if (channelType === 'feishu' && !/^https:\/\/open\.(feishu\.cn|larksuite\.com)\//.test(url.trim())) {
+      setError('飞书机器人地址应以 https://open.feishu.cn/open-apis/bot/v2/hook/ 或 open.larksuite.com 开头');
       return;
     }
     setError(null);
@@ -398,21 +460,18 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
       <div className="space-y-4">
         <div>
           <Label>渠道类型</Label>
-          <div className="flex gap-2">
+          <SegmentedGroup className="w-full">
             {(['telegram', 'webhook'] as const).map((type) => (
-              <button
+              <SegmentedItem
                 key={type}
-                type="button"
+                active={channelType === type}
+                className="flex-1"
                 onClick={() => setChannelType(type)}
-                className={cn(
-                  'rounded-md border px-3 py-1.5 text-xs transition-colors',
-                  channelType === type ? 'border-primary bg-primary/5 text-primary' : 'text-muted-foreground hover:bg-muted',
-                )}
               >
                 {type === 'telegram' ? 'Telegram' : 'Webhook'}
-              </button>
+              </SegmentedItem>
             ))}
-          </div>
+          </SegmentedGroup>
         </div>
 
         <div>
@@ -443,12 +502,29 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
         ) : (
           <>
             <div>
-              <Label htmlFor="ch-url">Webhook 地址</Label>
-              <Input id="ch-url" value={url} placeholder="https://…" onChange={(event) => setUrl(event.target.value)} />
+              <Label
+                htmlFor="ch-url"
+                hint={channelType === 'feishu' ? '群设置 → 群机器人 → 添加自定义机器人' : undefined}
+              >
+                {channelType === 'feishu' ? '飞书机器人 Webhook' : 'Webhook 地址'}
+              </Label>
+              <Input
+                id="ch-url"
+                value={url}
+                placeholder={
+                  channelType === 'feishu'
+                    ? 'https://open.feishu.cn/open-apis/bot/v2/hook/…'
+                    : 'https://…'
+                }
+                onChange={(event) => setUrl(event.target.value)}
+              />
             </div>
             <div>
-              <Label htmlFor="ch-secret" hint="用于 HMAC 签名，可选">
-                签名密钥
+              <Label
+                htmlFor="ch-secret"
+                hint={channelType === 'feishu' ? '机器人安全设置开启「签名校验」后填写' : '用于 HMAC 签名，可选'}
+              >
+                {channelType === 'feishu' ? '签名校验密钥' : '签名密钥'}
               </Label>
               <Input
                 id="ch-secret"
@@ -458,21 +534,23 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
               />
             </div>
             <p className="text-[11px] text-muted-foreground">
-              仅支持公网 http(s) 地址，内网与本地地址会被拒绝，避免服务端请求伪造风险。
+              {channelType === 'feishu'
+                ? '消息以飞书卡片发送，低星评论为红色标题、同步失败与凭据失效为红色告警卡。'
+                : '仅支持公网 http(s) 地址，内网与本地地址会被拒绝，避免服务端请求伪造风险。'}
             </p>
           </>
         )}
 
         <FieldError message={error ?? undefined} />
 
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onClose}>
+        <DialogFooter>
+          <Button size="sm" variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button loading={mutation.isPending} onClick={submit}>
+          <Button size="sm" loading={mutation.isPending} onClick={submit}>
             保存渠道
           </Button>
-        </div>
+        </DialogFooter>
       </div>
     </Dialog>
   );
@@ -493,10 +571,12 @@ function RuleDialog({
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [name, setName] = useState('低星评价提醒');
+  const [name, setName] = useState('低星评论提醒');
   const [eventType, setEventType] = useState('review.created');
   const [minRating, setMinRating] = useState(1);
   const [maxRating, setMaxRating] = useState(2);
+  const [windowMinutes, setWindowMinutes] = useState(60);
+  const [thresholdCount, setThresholdCount] = useState(3);
   const [applicationIds, setApplicationIds] = useState<string[]>([]);
   const [channelIds, setChannelIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -507,8 +587,10 @@ function RuleDialog({
         {
           name: name.trim(),
           eventType,
-          minRating,
+          minRating: isWindowEvent(eventType) ? null : minRating,
           maxRating,
+          windowMinutes: isWindowEvent(eventType) ? windowMinutes : null,
+          thresholdCount: eventType === 'review.spike' ? thresholdCount : null,
           applicationIds: applicationIds.length ? applicationIds : null,
           channelIds: channelIds.length ? channelIds : null,
           enabled: true,
@@ -523,6 +605,34 @@ function RuleDialog({
     onError: (err: unknown) => setError(err instanceof Error ? err.message : '创建失败'),
   });
 
+  const isReviewEvent = eventType === 'review.created' || eventType === 'review.updated';
+  const isSpike = eventType === 'review.spike';
+  const isDigest = eventType === 'review.digest';
+
+  const PRESETS = [
+    { key: 'low', label: '差评提醒', name: '低星评论提醒', event: 'review.created', min: 1, max: 2, window: 60, threshold: 3 },
+    { key: 'all', label: '全部新评论', name: '全部新评论', event: 'review.created', min: 1, max: 5, window: 60, threshold: 3 },
+    { key: 'spike', label: '差评激增', name: '差评激增告警', event: 'review.spike', min: 1, max: 2, window: 60, threshold: 3 },
+    { key: 'digest', label: '每日摘要', name: '每日评论摘要', event: 'review.digest', min: 1, max: 5, window: 1440, threshold: 3 },
+    { key: 'sync', label: '同步失败', name: '同步失败告警', event: 'sync.failed', min: 1, max: 5, window: 60, threshold: 3 },
+    { key: 'auth', label: '凭据失效', name: '凭据失效告警', event: 'auth.invalid', min: 1, max: 5, window: 60, threshold: 3 },
+  ] as const;
+
+  function applyPreset(preset: (typeof PRESETS)[number]) {
+    setName(preset.name);
+    setEventType(preset.event);
+    setMinRating(preset.min);
+    setMaxRating(preset.max);
+    setWindowMinutes(preset.window);
+    setThresholdCount(preset.threshold);
+  }
+
+  function changeEvent(next: string) {
+    setEventType(next);
+    if (next === 'review.digest') setWindowMinutes(1440);
+    else if (next === 'review.spike') setWindowMinutes(60);
+  }
+
   function toggle(list: string[], id: string) {
     return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
   }
@@ -532,8 +642,16 @@ function RuleDialog({
       setError('请填写规则名称');
       return;
     }
-    if (minRating > maxRating) {
+    if (isReviewEvent && minRating > maxRating) {
       setError('最低评分不能高于最高评分');
+      return;
+    }
+    if (isWindowEvent(eventType) && !Number.isFinite(windowMinutes)) {
+      setError('请填写统计窗口（分钟）');
+      return;
+    }
+    if (isSpike && thresholdCount < 1) {
+      setError('触发条数至少为 1');
       return;
     }
     setError(null);
@@ -541,17 +659,33 @@ function RuleDialog({
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="新增通知规则" description="评分范围与事件共同决定触发条件。">
+    <Dialog open={open} onClose={onClose} title="新增通知规则" description="逐条评论、差评激增、每日摘要与失败告警使用不同的触发条件。">
       <div className="space-y-4">
         <div>
           <Label htmlFor="rule-name">规则名称</Label>
           <Input id="rule-name" value={name} onChange={(event) => setName(event.target.value)} />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div>
+          <Label>快捷模板</Label>
+          <SegmentedGroup className="w-full">
+            {PRESETS.map((preset) => (
+              <SegmentedItem
+                key={preset.key}
+                active={eventType === preset.event && name === preset.name}
+                className="flex-1"
+                onClick={() => applyPreset(preset)}
+              >
+                {preset.label}
+              </SegmentedItem>
+            ))}
+          </SegmentedGroup>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <Label htmlFor="rule-event">事件</Label>
-            <Select id="rule-event" value={eventType} onChange={(event) => setEventType(event.target.value)}>
+            <Select id="rule-event" value={eventType} onChange={(event) => changeEvent(event.target.value)}>
               {Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -559,47 +693,95 @@ function RuleDialog({
               ))}
             </Select>
           </div>
-          <div>
-            <Label htmlFor="rule-min">最低评分</Label>
-            <Select id="rule-min" value={String(minRating)} onChange={(event) => setMinRating(Number(event.target.value))}>
-              {[1, 2, 3, 4, 5].map((rating) => (
-                <option key={rating} value={rating}>
-                  {rating} 星
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="rule-max">最高评分</Label>
-            <Select id="rule-max" value={String(maxRating)} onChange={(event) => setMaxRating(Number(event.target.value))}>
-              {[1, 2, 3, 4, 5].map((rating) => (
-                <option key={rating} value={rating}>
-                  {rating} 星
-                </option>
-              ))}
-            </Select>
-          </div>
+          {isReviewEvent ? (
+            <>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="rule-min">最低评分</Label>
+                  <Select id="rule-min" value={String(minRating)} onChange={(event) => setMinRating(Number(event.target.value))}>
+                    {[1, 2, 3, 4, 5].map((rating) => (
+                      <option key={rating} value={rating}>
+                        {rating} 星
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="rule-max">最高评分</Label>
+                  <Select id="rule-max" value={String(maxRating)} onChange={(event) => setMaxRating(Number(event.target.value))}>
+                    {[1, 2, 3, 4, 5].map((rating) => (
+                      <option key={rating} value={rating}>
+                        {rating} 星
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+            </>
+          ) : null}
+          {isSpike ? (
+            <>
+              <div>
+                <Label htmlFor="rule-window" hint="分钟">检测窗口</Label>
+                <Input
+                  id="rule-window"
+                  type="number"
+                  min={5}
+                  max={10080}
+                  value={String(windowMinutes)}
+                  onChange={(event) => setWindowMinutes(Number(event.target.value))}
+                />
+              </div>
+              <div>
+                <Label htmlFor="rule-threshold">触发条数</Label>
+                <Input
+                  id="rule-threshold"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={String(thresholdCount)}
+                  onChange={(event) => setThresholdCount(Number(event.target.value))}
+                />
+              </div>
+              <div>
+                <Label htmlFor="rule-max-spike">低星阈值</Label>
+                <Select id="rule-max-spike" value={String(maxRating)} onChange={(event) => setMaxRating(Number(event.target.value))}>
+                  <option value="1">1 星及以下</option>
+                  <option value="2">2 星及以下</option>
+                  <option value="3">3 星及以下</option>
+                </Select>
+              </div>
+            </>
+          ) : null}
+          {isDigest ? (
+            <div>
+              <Label htmlFor="rule-digest-window" hint="分钟，1440 = 1 天">统计窗口</Label>
+              <Input
+                id="rule-digest-window"
+                type="number"
+                min={60}
+                max={10080}
+                step={60}
+                value={String(windowMinutes)}
+                onChange={(event) => setWindowMinutes(Number(event.target.value))}
+              />
+            </div>
+          ) : null}
         </div>
 
         <div>
           <Label hint="留空表示全部应用">适用应用</Label>
           <div className="flex flex-wrap gap-2">
             {applications.map((app) => (
-              <button
+              <ToggleChip
                 key={app.id}
-                type="button"
+                active={applicationIds.includes(app.id)}
                 onClick={() => setApplicationIds(toggle(applicationIds, app.id))}
-                className={cn(
-                  'rounded-md border px-2.5 py-1 text-xs transition-colors',
-                  applicationIds.includes(app.id)
-                    ? 'border-primary bg-primary/5 text-primary'
-                    : 'text-muted-foreground hover:bg-muted',
-                )}
               >
                 {app.name}
-              </button>
+              </ToggleChip>
             ))}
-            {!applications.length ? <span className="text-xs text-muted-foreground">暂无应用</span> : null}
+            {!applications.length ? <span className="text-[12px] text-muted-foreground">暂无应用</span> : null}
           </div>
         </div>
 
@@ -607,36 +789,30 @@ function RuleDialog({
           <Label hint="留空表示全部渠道">发送渠道</Label>
           <div className="flex flex-wrap gap-2">
             {channels.map((channel) => (
-              <button
+              <ToggleChip
                 key={channel.id}
-                type="button"
+                active={channelIds.includes(channel.id)}
                 onClick={() => setChannelIds(toggle(channelIds, channel.id))}
-                className={cn(
-                  'rounded-md border px-2.5 py-1 text-xs transition-colors',
-                  channelIds.includes(channel.id)
-                    ? 'border-primary bg-primary/5 text-primary'
-                    : 'text-muted-foreground hover:bg-muted',
-                )}
               >
                 {channel.name}
-              </button>
+              </ToggleChip>
             ))}
             {!channels.length ? (
-              <span className="text-xs text-amber-700">还没有渠道，创建后规则才会实际发送</span>
+              <span className="text-[12px] text-amber-700 dark:text-amber-300">还没有渠道，创建后规则才会实际发送</span>
             ) : null}
           </div>
         </div>
 
         <FieldError message={error ?? undefined} />
 
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onClose}>
+        <DialogFooter>
+          <Button size="sm" variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button loading={mutation.isPending} onClick={submit}>
+          <Button size="sm" loading={mutation.isPending} onClick={submit}>
             保存规则
           </Button>
-        </div>
+        </DialogFooter>
       </div>
     </Dialog>
   );
