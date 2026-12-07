@@ -6,6 +6,8 @@ export const EVENT_TYPES = [
   'review.updated',
   'sync.failed',
   'auth.invalid',
+  'review.spike',
+  'review.digest',
 ] as const;
 export const OUTBOX_STATUSES = ['pending', 'running', 'sent', 'failed', 'cancelled'] as const;
 
@@ -64,6 +66,9 @@ export const ruleQuerySchema = z
   .strict();
 
 const rating = z.number().int().min(1).max(5);
+/** 告警窗口（分钟）：spike 是检测窗口，digest 是统计窗口。 */
+const windowMinutes = z.number().int().min(5).max(10_080).nullable();
+const thresholdCount = z.number().int().min(1).max(1_000).nullable();
 
 export const createRuleSchema = z
   .object({
@@ -73,6 +78,8 @@ export const createRuleSchema = z
     maxRating: rating.nullable().optional(),
     applicationIds: z.array(z.string()).nullable().optional(),
     channelIds: z.array(z.string()).nullable().optional(),
+    windowMinutes: windowMinutes.optional(),
+    thresholdCount: thresholdCount.optional(),
     enabled: z.boolean().optional(),
   })
   .strict();
@@ -85,6 +92,8 @@ export const updateRuleSchema = z
     maxRating: rating.nullable().optional(),
     applicationIds: z.array(z.string()).nullable().optional(),
     channelIds: z.array(z.string()).nullable().optional(),
+    windowMinutes: windowMinutes.optional(),
+    thresholdCount: thresholdCount.optional(),
     enabled: z.boolean().optional(),
   })
   .strict();

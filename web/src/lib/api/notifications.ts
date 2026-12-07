@@ -46,6 +46,10 @@ export type RuleInput = {
   maxRating?: number | null;
   applicationIds?: string[] | null;
   channelIds?: string[] | null;
+  /** review.spike 的检测窗口 / review.digest 的统计窗口（分钟）。 */
+  windowMinutes?: number | null;
+  /** review.spike 触发所需的低星评论条数。 */
+  thresholdCount?: number | null;
   enabled?: boolean;
 };
 

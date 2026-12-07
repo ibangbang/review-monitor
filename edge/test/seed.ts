@@ -187,14 +187,17 @@ export async function seedRule(
     maxRating?: number | null;
     applicationIds?: number[] | null;
     channelIds?: number[] | null;
+    windowMinutes?: number | null;
+    thresholdCount?: number | null;
     enabled?: number;
   } = {},
 ): Promise<number> {
   return insertId(
     `INSERT INTO notification_rules
        (public_id, workspace_id, name, event_type, min_rating, max_rating,
-        application_ids, channel_ids, enabled, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        application_ids, channel_ids, window_minutes, threshold_count,
+        enabled, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       newPublicId(),
       workspaceId,
@@ -204,7 +207,49 @@ export async function seedRule(
       options.maxRating ?? null,
       options.applicationIds ? JSON.stringify(options.applicationIds) : null,
       options.channelIds ? JSON.stringify(options.channelIds) : null,
+      options.windowMinutes ?? null,
+      options.thresholdCount ?? null,
       options.enabled ?? 1,
+      iso(),
+      iso(),
+    ],
+  );
+}
+
+export async function seedReview(
+  workspaceId: number,
+  applicationId: number,
+  storeAppId: number,
+  options: {
+    rating?: number;
+    title?: string | null;
+    content?: string | null;
+    sourceCreatedAt?: string;
+    topics?: string[] | null;
+    sentiment?: string | null;
+  } = {},
+): Promise<number> {
+  return insertId(
+    `INSERT INTO reviews
+       (public_id, workspace_id, application_id, store_app_id, store_type,
+        external_review_id, rating, title, content, source_created_at,
+        topics, sentiment, analyzed_at, first_seen_at, last_synced_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'mock', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      newPublicId(),
+      workspaceId,
+      applicationId,
+      storeAppId,
+      newPublicId(),
+      options.rating ?? 1,
+      options.title ?? null,
+      options.content ?? null,
+      options.sourceCreatedAt ?? iso(),
+      options.topics ? JSON.stringify(options.topics) : null,
+      options.sentiment ?? null,
+      options.topics ? iso() : null,
+      iso(),
+      iso(),
       iso(),
       iso(),
     ],

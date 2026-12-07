@@ -341,6 +341,8 @@ function toPublicRule(rule: NotificationRuleRow, refs: RuleRefMaps) {
     eventType: rule.eventType,
     minRating: rule.minRating,
     maxRating: rule.maxRating,
+    windowMinutes: rule.windowMinutes,
+    thresholdCount: rule.thresholdCount,
     enabled: rule.enabled === 1,
     applications: appIds
       .map((id) => refs.appById.get(id))
@@ -454,6 +456,8 @@ export async function createRule(c: AppContext, workspaceId: number, dto: Create
       maxRating: dto.maxRating ?? null,
       applicationIds: refs.applicationIds,
       channelIds: refs.channelIds,
+      windowMinutes: dto.windowMinutes ?? null,
+      thresholdCount: dto.thresholdCount ?? null,
       enabled: (dto.enabled ?? true) ? 1 : 0,
       createdAt: now,
       updatedAt: now,
@@ -475,6 +479,8 @@ export async function updateRule(c: AppContext, workspaceId: number, publicId: s
   if (dto.eventType !== undefined) patch.eventType = dto.eventType;
   if (dto.minRating !== undefined) patch.minRating = dto.minRating;
   if (dto.maxRating !== undefined) patch.maxRating = dto.maxRating;
+  if (dto.windowMinutes !== undefined) patch.windowMinutes = dto.windowMinutes;
+  if (dto.thresholdCount !== undefined) patch.thresholdCount = dto.thresholdCount;
   if (dto.enabled !== undefined) patch.enabled = dto.enabled ? 1 : 0;
   assertRatingRange(
     patch.minRating !== undefined ? patch.minRating : rule.minRating,

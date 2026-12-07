@@ -477,6 +477,10 @@ export const notificationRules = sqliteTable(
     maxRating: integer('max_rating'),
     applicationIds: text('application_ids'),
     channelIds: text('channel_ids'),
+    /** review.spike 的检测窗口（分钟）；review.digest 的统计窗口。 */
+    windowMinutes: integer('window_minutes'),
+    /** review.spike 触发所需的最低条数。 */
+    thresholdCount: integer('threshold_count'),
     enabled: integer('enabled').notNull().default(1),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

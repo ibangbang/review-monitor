@@ -140,7 +140,7 @@ async function matchingRules(
   return result;
 }
 
-async function insertOutbox(
+export async function insertOutbox(
   db: D1Database,
   input: {
     workspaceId: number;

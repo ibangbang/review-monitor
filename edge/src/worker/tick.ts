@@ -1,4 +1,5 @@
 import { analyzePendingReviews } from '../analysis/pipeline';
+import { detectAndQueueAlerts } from './alerts';
 import type { Env } from '../config/env';
 import { newPublicId } from '../lib/ids';
 import { loadWorkerConfig } from './config';
@@ -14,6 +15,7 @@ export interface TickSummary {
   tasks: { run: number; succeeded: number; failed: number; retry: number };
   notifications: { run: number; sent: number; failed: number; retry: number };
   analysis: { analyzed: number; remaining: number };
+  alerts: { spikes: number; digests: number; queued: number };
   cleaned: number;
   durationMs: number;
 }
@@ -38,6 +40,7 @@ export async function runScheduledTick(env: Env, scheduledTime = Date.now()): Pr
     tasks: { run: 0, succeeded: 0, failed: 0, retry: 0 },
     notifications: { run: 0, sent: 0, failed: 0, retry: 0 },
     analysis: { analyzed: 0, remaining: 0 },
+    alerts: { spikes: 0, digests: 0, queued: 0 },
     cleaned: 0,
     durationMs: 0,
   };
@@ -67,6 +70,12 @@ export async function runScheduledTick(env: Env, scheduledTime = Date.now()): Pr
     if (result.status === 'sent') summary.notifications.sent += 1;
     else if (result.status === 'pending') summary.notifications.retry += 1;
     else if (result.status === 'failed') summary.notifications.failed += 1;
+  }
+
+  try {
+    summary.alerts = await detectAndQueueAlerts(env.DB, { digestHourUtc: config.digestHourUtc });
+  } catch (error) {
+    workerLog.warn('alert detection skipped', { error: String(error) });
   }
 
   if (Date.now() - startedAt < config.timeBudgetMs) {

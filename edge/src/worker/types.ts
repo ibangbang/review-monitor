@@ -93,6 +93,8 @@ export interface NotificationRuleRow {
   max_rating: number | null;
   application_ids: string | null;
   channel_ids: string | null;
+  window_minutes: number | null;
+  threshold_count: number | null;
   enabled: number;
 }
 

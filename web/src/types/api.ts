@@ -211,6 +211,8 @@ export type NotificationRule = {
   maxRating: number | null;
   applicationIds: string[] | null;
   channelIds: string[] | null;
+  windowMinutes: number | null;
+  thresholdCount: number | null;
   enabled: boolean;
   createdAt: string;
 };

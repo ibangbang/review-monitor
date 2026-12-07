@@ -39,6 +39,8 @@ export interface Env {
   SCHEDULER_BATCH_SIZE?: string;
   NOTIFICATION_BATCH_SIZE?: string;
   ANALYSIS_BATCH_SIZE?: string;
+  /** 每日摘要触发的 UTC 小时，默认 1（北京时间 09:00）。 */
+  DIGEST_HOUR_UTC?: string;
   SYNC_PAGE_SIZE?: string;
   SYNC_MAX_PAGES?: string;
   SYNC_OVERLAP_MINUTES?: string;

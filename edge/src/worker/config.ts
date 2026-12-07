@@ -17,6 +17,8 @@ export interface WorkerConfig {
   /** Notification outbox rows delivered per tick. */
   notificationBatchSize: number;
   analysisBatchSize: number;
+  /** 每日摘要推送的 UTC 小时（0–23）。 */
+  digestHourUtc: number;
   syncPageSize: number;
   syncMaxPages: number;
   syncOverlapMinutes: number;
@@ -42,6 +44,7 @@ export function loadWorkerConfig(env: Env): WorkerConfig {
     schedulerBatchSize: intValue(env.SCHEDULER_BATCH_SIZE, 50, 1, 200),
     notificationBatchSize: intValue(env.NOTIFICATION_BATCH_SIZE, 20, 1, 100),
     analysisBatchSize: intValue(env.ANALYSIS_BATCH_SIZE, 40, 1, 200),
+    digestHourUtc: intValue(env.DIGEST_HOUR_UTC, 1, 0, 23),
     syncPageSize: intValue(env.SYNC_PAGE_SIZE, 30, 1, 200),
     syncMaxPages: intValue(env.SYNC_MAX_PAGES, 10, 1, 100),
     syncOverlapMinutes: intValue(env.SYNC_OVERLAP_MINUTES, 10, 0, 24 * 60),

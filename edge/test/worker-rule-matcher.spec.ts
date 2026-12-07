@@ -20,6 +20,8 @@ function rule(overrides: Partial<NotificationRuleRow> = {}): NotificationRuleRow
     max_rating: null,
     application_ids: null,
     channel_ids: null,
+    window_minutes: null,
+    threshold_count: null,
     enabled: 1,
     ...overrides,
   };

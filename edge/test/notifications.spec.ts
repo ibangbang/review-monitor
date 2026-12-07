@@ -248,6 +248,57 @@ describe('notification rules', () => {
     expect(missing.body.error.code).toBe('NOTIFICATION_RULE_NOT_FOUND');
   });
 
+  test('creates spike and digest rules with window settings', async () => {
+    const user = await registerUser('notify-alerts');
+    const channel = await createWebhookChannel(user);
+
+    const spike = await api('/notification-rules', {
+      method: 'POST',
+      cookie: user.cookie,
+      headers: workspaceHeaders(user),
+      body: {
+        name: '差评激增',
+        eventType: 'review.spike',
+        maxRating: 2,
+        windowMinutes: 60,
+        thresholdCount: 5,
+        channelIds: [channel.id],
+      },
+    });
+    expect(spike.status).toBe(201);
+    expect(spike.body.data.eventType).toBe('review.spike');
+    expect(spike.body.data.windowMinutes).toBe(60);
+    expect(spike.body.data.thresholdCount).toBe(5);
+
+    const digest = await api('/notification-rules', {
+      method: 'POST',
+      cookie: user.cookie,
+      headers: workspaceHeaders(user),
+      body: { name: '每日摘要', eventType: 'review.digest', windowMinutes: 1440 },
+    });
+    expect(digest.status).toBe(201);
+    expect(digest.body.data.windowMinutes).toBe(1440);
+    expect(digest.body.data.thresholdCount).toBeNull();
+
+    const patched = await api(`/notification-rules/${spike.body.data.id}`, {
+      method: 'PATCH',
+      cookie: user.cookie,
+      headers: workspaceHeaders(user),
+      body: { thresholdCount: 8 },
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.body.data.thresholdCount).toBe(8);
+
+    const tooSmallWindow = await api('/notification-rules', {
+      method: 'POST',
+      cookie: user.cookie,
+      headers: workspaceHeaders(user),
+      body: { name: 'Bad window', eventType: 'review.spike', windowMinutes: 1 },
+    });
+    expect(tooSmallWindow.status).toBe(400);
+    expect(tooSmallWindow.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
   test('deleting a channel strips it from rules', async () => {
     const user = await registerUser('notify-rule-cleanup');
     const channel = await createWebhookChannel(user);

@@ -52,9 +52,15 @@ function channelKind(channel: NotificationChannel): ChannelType {
 const EVENT_TYPE_LABELS: Record<string, string> = {
   'review.created': '新评论',
   'review.updated': '评论更新',
+  'review.spike': '差评激增',
+  'review.digest': '每日摘要',
   'sync.failed': '同步失败',
   'auth.invalid': '凭据失效',
 };
+
+/** spike/digest 是「窗口 + 阈值」型规则，其余是「逐条评论」型。 */
+const isWindowEvent = (eventType: string) =>
+  eventType === 'review.spike' || eventType === 'review.digest';
 
 const HISTORY_STATUS: Record<string, { label: string; tone: 'success' | 'warning' | 'danger' | 'muted' }> = {
   sent: { label: '已发送', tone: 'success' },
@@ -289,7 +295,11 @@ export function NotificationsPage() {
                       {!rule.enabled ? <Badge tone="muted">已停用</Badge> : null}
                     </div>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      评分 {rule.minRating ?? 1}–{rule.maxRating ?? 5} 星 ·{''}
+                      {rule.eventType === 'review.spike'
+                        ? `最近 ${rule.windowMinutes ?? 60} 分钟 ${rule.thresholdCount ?? 3} 条 ${rule.maxRating ?? 2} 星及以下 · `
+                        : rule.eventType === 'review.digest'
+                          ? `每 ${Math.round((rule.windowMinutes ?? 1440) / 60)} 小时汇总一次 · `
+                          : `评分 ${rule.minRating ?? 1}–${rule.maxRating ?? 5} 星 · `}
                       {rule.applicationIds?.length ? `${rule.applicationIds.length} 个应用` : '全部应用'} ·{''}
                       {rule.channelIds?.length ?? channelsQuery.data?.length ?? 0} 个渠道
                     </p>
@@ -565,6 +575,8 @@ function RuleDialog({
   const [eventType, setEventType] = useState('review.created');
   const [minRating, setMinRating] = useState(1);
   const [maxRating, setMaxRating] = useState(2);
+  const [windowMinutes, setWindowMinutes] = useState(60);
+  const [thresholdCount, setThresholdCount] = useState(3);
   const [applicationIds, setApplicationIds] = useState<string[]>([]);
   const [channelIds, setChannelIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -575,8 +587,10 @@ function RuleDialog({
         {
           name: name.trim(),
           eventType,
-          minRating,
+          minRating: isWindowEvent(eventType) ? null : minRating,
           maxRating,
+          windowMinutes: isWindowEvent(eventType) ? windowMinutes : null,
+          thresholdCount: eventType === 'review.spike' ? thresholdCount : null,
           applicationIds: applicationIds.length ? applicationIds : null,
           channelIds: channelIds.length ? channelIds : null,
           enabled: true,
@@ -592,12 +606,16 @@ function RuleDialog({
   });
 
   const isReviewEvent = eventType === 'review.created' || eventType === 'review.updated';
+  const isSpike = eventType === 'review.spike';
+  const isDigest = eventType === 'review.digest';
 
   const PRESETS = [
-    { key: 'low', label: '差评提醒', name: '低星评论提醒', event: 'review.created', min: 1, max: 2 },
-    { key: 'all', label: '全部新评论', name: '全部新评论', event: 'review.created', min: 1, max: 5 },
-    { key: 'sync', label: '同步失败', name: '同步失败告警', event: 'sync.failed', min: 1, max: 5 },
-    { key: 'auth', label: '凭据失效', name: '凭据失效告警', event: 'auth.invalid', min: 1, max: 5 },
+    { key: 'low', label: '差评提醒', name: '低星评论提醒', event: 'review.created', min: 1, max: 2, window: 60, threshold: 3 },
+    { key: 'all', label: '全部新评论', name: '全部新评论', event: 'review.created', min: 1, max: 5, window: 60, threshold: 3 },
+    { key: 'spike', label: '差评激增', name: '差评激增告警', event: 'review.spike', min: 1, max: 2, window: 60, threshold: 3 },
+    { key: 'digest', label: '每日摘要', name: '每日评论摘要', event: 'review.digest', min: 1, max: 5, window: 1440, threshold: 3 },
+    { key: 'sync', label: '同步失败', name: '同步失败告警', event: 'sync.failed', min: 1, max: 5, window: 60, threshold: 3 },
+    { key: 'auth', label: '凭据失效', name: '凭据失效告警', event: 'auth.invalid', min: 1, max: 5, window: 60, threshold: 3 },
   ] as const;
 
   function applyPreset(preset: (typeof PRESETS)[number]) {
@@ -605,6 +623,14 @@ function RuleDialog({
     setEventType(preset.event);
     setMinRating(preset.min);
     setMaxRating(preset.max);
+    setWindowMinutes(preset.window);
+    setThresholdCount(preset.threshold);
+  }
+
+  function changeEvent(next: string) {
+    setEventType(next);
+    if (next === 'review.digest') setWindowMinutes(1440);
+    else if (next === 'review.spike') setWindowMinutes(60);
   }
 
   function toggle(list: string[], id: string) {
@@ -620,12 +646,20 @@ function RuleDialog({
       setError('最低评分不能高于最高评分');
       return;
     }
+    if (isWindowEvent(eventType) && !Number.isFinite(windowMinutes)) {
+      setError('请填写统计窗口（分钟）');
+      return;
+    }
+    if (isSpike && thresholdCount < 1) {
+      setError('触发条数至少为 1');
+      return;
+    }
     setError(null);
     mutation.mutate();
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="新增通知规则" description="事件与评分范围共同决定触发条件；同步失败、凭据失效不需要评分。">
+    <Dialog open={open} onClose={onClose} title="新增通知规则" description="逐条评论、差评激增、每日摘要与失败告警使用不同的触发条件。">
       <div className="space-y-4">
         <div>
           <Label htmlFor="rule-name">规则名称</Label>
@@ -648,10 +682,10 @@ function RuleDialog({
           </SegmentedGroup>
         </div>
 
-        <div className={isReviewEvent ? 'grid gap-4 sm:grid-cols-3' : 'grid gap-4'}>
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <Label htmlFor="rule-event">事件</Label>
-            <Select id="rule-event" value={eventType} onChange={(event) => setEventType(event.target.value)}>
+            <Select id="rule-event" value={eventType} onChange={(event) => changeEvent(event.target.value)}>
               {Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -660,28 +694,78 @@ function RuleDialog({
             </Select>
           </div>
           {isReviewEvent ? (
-          <>
-          <div>
-            <Label htmlFor="rule-min">最低评分</Label>
-            <Select id="rule-min" value={String(minRating)} onChange={(event) => setMinRating(Number(event.target.value))}>
-              {[1, 2, 3, 4, 5].map((rating) => (
-                <option key={rating} value={rating}>
-                  {rating} 星
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="rule-max">最高评分</Label>
-            <Select id="rule-max" value={String(maxRating)} onChange={(event) => setMaxRating(Number(event.target.value))}>
-              {[1, 2, 3, 4, 5].map((rating) => (
-                <option key={rating} value={rating}>
-                  {rating} 星
-                </option>
-              ))}
-            </Select>
-          </div>
-          </>
+            <>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="rule-min">最低评分</Label>
+                  <Select id="rule-min" value={String(minRating)} onChange={(event) => setMinRating(Number(event.target.value))}>
+                    {[1, 2, 3, 4, 5].map((rating) => (
+                      <option key={rating} value={rating}>
+                        {rating} 星
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="rule-max">最高评分</Label>
+                  <Select id="rule-max" value={String(maxRating)} onChange={(event) => setMaxRating(Number(event.target.value))}>
+                    {[1, 2, 3, 4, 5].map((rating) => (
+                      <option key={rating} value={rating}>
+                        {rating} 星
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+            </>
+          ) : null}
+          {isSpike ? (
+            <>
+              <div>
+                <Label htmlFor="rule-window" hint="分钟">检测窗口</Label>
+                <Input
+                  id="rule-window"
+                  type="number"
+                  min={5}
+                  max={10080}
+                  value={String(windowMinutes)}
+                  onChange={(event) => setWindowMinutes(Number(event.target.value))}
+                />
+              </div>
+              <div>
+                <Label htmlFor="rule-threshold">触发条数</Label>
+                <Input
+                  id="rule-threshold"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={String(thresholdCount)}
+                  onChange={(event) => setThresholdCount(Number(event.target.value))}
+                />
+              </div>
+              <div>
+                <Label htmlFor="rule-max-spike">低星阈值</Label>
+                <Select id="rule-max-spike" value={String(maxRating)} onChange={(event) => setMaxRating(Number(event.target.value))}>
+                  <option value="1">1 星及以下</option>
+                  <option value="2">2 星及以下</option>
+                  <option value="3">3 星及以下</option>
+                </Select>
+              </div>
+            </>
+          ) : null}
+          {isDigest ? (
+            <div>
+              <Label htmlFor="rule-digest-window" hint="分钟，1440 = 1 天">统计窗口</Label>
+              <Input
+                id="rule-digest-window"
+                type="number"
+                min={60}
+                max={10080}
+                step={60}
+                value={String(windowMinutes)}
+                onChange={(event) => setWindowMinutes(Number(event.target.value))}
+              />
+            </div>
           ) : null}
         </div>
 
