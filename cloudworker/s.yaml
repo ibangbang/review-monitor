@@ -1,0 +1,92 @@
+edition: 1.0.0
+name: reviewmonitor-cloudworker
+access: default
+
+# 火山引擎函数计算（FC）部署描述。部署前先 `pnpm build`，产物在 dist/。
+# 敏感配置（数据库口令、CREDENTIAL_ENCRYPTION_KEY、INTERNAL_TRIGGER_SECRET、WORKER_TRIGGER_URL 等）
+# 不要写进本文件，部署后在 FC 控制台按函数配置，说明见 README「部署」章节。
+vars:
+  region: cn-beijing
+
+services:
+  scheduler:
+    component: volcengine-fc
+    props:
+      region: ${vars.region}
+      service:
+        name: reviewmonitor-worker
+        description: ReviewMonitor 评论采集与通知
+      function:
+        name: scheduler
+        description: 每分钟扫描到期同步配置、回收租约并分发任务
+        runtime: nodejs18
+        handler: dist/functions/scheduler.handler.handler
+        codeUri: ./
+        memorySize: 512
+        timeout: 240
+        environmentVariables:
+          NODE_ENV: production
+          NOTIFY_MAX_REVIEW_AGE_DAYS: '30'
+          TASK_RETENTION_DAYS: '30'
+          # 在控制台补齐：DATABASE_*、CREDENTIAL_ENCRYPTION_KEY、INTERNAL_TRIGGER_SECRET、
+          # WORKER_TRIGGER_URL、NOTIFICATION_TRIGGER_URL（留空则调度器在本进程内联执行）
+        triggers:
+          - name: every-minute
+            type: timer
+            config:
+              cronExpression: '0 * * * * *'
+              enable: true
+
+  review-worker:
+    component: volcengine-fc
+    props:
+      region: ${vars.region}
+      service:
+        name: reviewmonitor-worker
+        description: ReviewMonitor 评论采集与通知
+      function:
+        name: review-worker
+        description: 采集单个同步任务（异步 HTTP 触发，HMAC 校验）
+        runtime: nodejs18
+        handler: dist/functions/review-worker.handler.handler
+        codeUri: ./
+        memorySize: 1024
+        timeout: 240
+        environmentVariables:
+          NODE_ENV: production
+          NOTIFY_MAX_REVIEW_AGE_DAYS: '30'
+          TASK_RETENTION_DAYS: '30'
+        triggers:
+          - name: http
+            type: httpTrigger
+            config:
+              authType: anonymous
+              methods:
+                - POST
+
+  notification-worker:
+    component: volcengine-fc
+    props:
+      region: ${vars.region}
+      service:
+        name: reviewmonitor-worker
+        description: ReviewMonitor 评论采集与通知
+      function:
+        name: notification-worker
+        description: 发送通知 Outbox（异步 HTTP 触发，HMAC 校验）
+        runtime: nodejs18
+        handler: dist/functions/notification-worker.handler.handler
+        codeUri: ./
+        memorySize: 512
+        timeout: 120
+        environmentVariables:
+          NODE_ENV: production
+          TASK_RETENTION_DAYS: '30'
+          ALLOW_PRIVATE_WEBHOOKS: 'false'
+        triggers:
+          - name: http
+            type: httpTrigger
+            config:
+              authType: anonymous
+              methods:
+                - POST

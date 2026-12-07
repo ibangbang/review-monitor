@@ -1,10 +1,19 @@
 import type { Context, NotificationWorkerEvent } from './types';
 import { parseEvent } from './types';
+import { loadConfig } from '../config/env';
 import { logger } from '../utils/logger';
+import { resolveInternalEvent } from './trigger-auth';
 
 /** 通知发送工作函数：事件体只允许携带 outboxId */
 export async function handler(event: unknown, context: Context) {
-  const payload = parseEvent<NotificationWorkerEvent>(event);
+  let payload: NotificationWorkerEvent;
+  try {
+    const config = loadConfig();
+    payload = parseEvent<NotificationWorkerEvent>(resolveInternalEvent(event, config.worker.internalTriggerSecret));
+  } catch (error) {
+    logger.warn('内部触发校验失败', { message: (error as Error).message });
+    return { ok: false, code: 'INTERNAL_SIGNATURE_INVALID' };
+  }
   const outboxId = payload.outboxId;
   if (!outboxId) {
     logger.warn('缺少 outboxId，忽略事件');

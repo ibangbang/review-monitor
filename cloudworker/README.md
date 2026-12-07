@@ -49,18 +49,29 @@ pnpm dev serve 7070    # 本地内部 HTTP 入口（HMAC 校验 x-internal-times
 
 ## 部署（火山引擎函数计算 FC）
 
-每个入口单独一个函数，运行时 Node.js 20，构建产物为 `dist/`：
+`cloudworker/s.yaml` 是 Serverless Devs 部署描述（组件 `volcengine-fc`，运行时 Node.js 18），三个函数共享 `reviewmonitor-worker` 服务：
 
 | 函数 | 入口 | 触发器 |
 | --- | --- | --- |
-| scheduler | `dist/functions/scheduler.handler.handler` | 定时触发器，1 分钟 |
-| review-worker | `dist/functions/review-worker.handler.handler` | 异步调用（事件体 `{ taskId }`） |
-| notification-worker | `dist/functions/notification-worker.handler.handler` | 异步调用（事件体 `{ outboxId }`） |
+| scheduler | `dist/functions/scheduler.handler.handler` | 定时触发器，每分钟（`0 * * * * *`） |
+| review-worker | `dist/functions/review-worker.handler.handler` | HTTP 触发器（POST，事件体 `{ taskId }`） |
+| notification-worker | `dist/functions/notification-worker.handler.handler` | HTTP 触发器（POST，事件体 `{ outboxId }`） |
 
-- 函数不暴露公网 HTTP 入口；函数间调用使用平台 IAM 或内网地址 + `INTERNAL_TRIGGER_SECRET` 签名。
-- 函数超时时间必须小于 `WORKER_LOCK_SECONDS`（默认 300 秒），否则租约会提前失效导致重复执行。
+部署步骤：
+
+1. `pnpm build`，确认 `dist/functions/{scheduler,review-worker,notification-worker}.handler.js` 存在。
+2. 安装并登录 Serverless Devs，把账号配置为 `s.yaml` 里的 `access: default`。
+3. 按需改 `vars.region` 后 `s deploy`，首次部署会创建服务和三个函数及各自的触发器。
+4. 在 FC 控制台为三个函数补齐环境变量：`DATABASE_HOST/PORT/USER/PASSWORD/NAME/TIMEZONE`、`CREDENTIAL_ENCRYPTION_KEY`（与 API 一致）、`INTERNAL_TRIGGER_SECRET`、`WORKER_TRIGGER_URL`、`NOTIFICATION_TRIGGER_URL`。
+5. 把 review-worker / notification-worker 的 HTTP 触发器地址分别写进 scheduler 的 `WORKER_TRIGGER_URL` / `NOTIFICATION_TRIGGER_URL`；留空时调度器会在本进程内联执行（受函数超时限制，仅适合验证）。
+6. 用 `pnpm fc:scheduler` 本地模拟一次定时调用，确认数据库连接与任务扫描正常。
+
+安全与超时：
+
+- HTTP 触发器用 `authType: anonymous`，但处理器会校验 `x-internal-timestamp` + `x-internal-signature`（HMAC-SHA256，5 分钟时钟偏差内有效）；未配置 `INTERNAL_TRIGGER_SECRET` 时拒绝所有 HTTP 事件。
+- 函数超时时间必须小于 `WORKER_LOCK_SECONDS`（默认 300 秒），否则租约会提前失效导致重复执行；`s.yaml` 里 worker 为 240 秒。
 - 连接池 `POOL_SIZE` 保持较小（默认 3），函数结束前释放连接；`WORKER_TIME_BUDGET_MS` 用于在超时前主动收尾并创建续跑任务。
-- 凭据解密依赖 `CREDENTIAL_ENCRYPTION_KEY`，必须与 API 完全一致，建议放在 FC 环境变量/密钥管理，不写入代码库。
+- 凭据解密依赖 `CREDENTIAL_ENCRYPTION_KEY`，必须与 API 完全一致，只放在 FC 环境变量/密钥管理，不写入代码库。
 
 ## 关键约束
 
