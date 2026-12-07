@@ -1,160 +1,125 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Message, Popconfirm, Select, Table, Tag } from '@arco-design/web-react';
+import { Button, Card, Grid, Message, Spin, Table, Tag } from '@arco-design/web-react';
 import type { TableColumnProps } from '@arco-design/web-react';
-import { fetchNotifications, retryNotification } from '@/lib/api/admin';
-import type { AdminNotification } from '@/types/admin';
-import { EVENT_TYPE_LABELS, formatDateTime, OUTBOX_STATUS_META } from '@/lib/format';
+import { fetchNotificationStats, retryNotification } from '@/lib/api/admin';
+import { RangePicker } from '@/components/range-picker';
+import { StatCard } from '@/components/stat-card';
+import { ErrorCodeTable } from '@/components/error-code-table';
+import { formatDateTime } from '@/lib/format';
+import type { NotificationStats, RangeDays } from '@/types/admin';
 
-const PAGE_SIZE = 20;
+const { Row: GridRow, Col: GridCol } = Grid;
+
+const CHANNEL_LABELS: Record<string, string> = {
+  webhook: 'Webhook',
+  email: '邮件',
+  feishu: '飞书',
+  dingtalk: '钉钉',
+  wecom: '企业微信',
+};
+
+type Failure = NotificationStats['recentFailures'][number];
 
 export function NotificationsPage() {
+  const [days, setDays] = useState<RangeDays>(7);
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState('');
-  const [eventType, setEventType] = useState('');
-  const [page, setPage] = useState(1);
-
-  const query = useQuery({
-    queryKey: ['admin', 'notifications', { status, eventType, page }],
-    queryFn: () =>
-      fetchNotifications({ status: status || undefined, eventType: eventType || undefined, page, pageSize: PAGE_SIZE }),
+  const { data, isLoading } = useQuery({
+    queryKey: ['admin', 'notification-stats', days],
+    queryFn: () => fetchNotificationStats(days),
   });
 
   const retryMutation = useMutation({
     mutationFn: retryNotification,
     onSuccess: () => {
-      Message.success('通知已重新入队，操作已记录审计日志');
-      queryClient.invalidateQueries({ queryKey: ['admin', 'notifications'] });
+      Message.success('已重新排队');
+      queryClient.invalidateQueries({ queryKey: ['admin', 'notification-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] });
     },
-    onError: (error: unknown) => Message.error(error instanceof Error ? error.message : '重试失败'),
+    onError: (error: Error) => Message.error(error.message || '重试失败'),
   });
 
-  const columns: TableColumnProps<AdminNotification>[] = [
+  const failureColumns: TableColumnProps<Failure>[] = [
+    { title: '记录', dataIndex: 'id', width: 170, render: (value) => <span className="mono">{value.slice(0, 12)}…</span> },
+    { title: '错误码', dataIndex: 'errorCode', render: (value) => <span className="mono">{value}</span> },
+    { title: '尝试', dataIndex: 'attempts', width: 90, render: (value, record) => `${value}/${record.maxAttempts}` },
+    { title: '最近失败', dataIndex: 'updatedAt', width: 180, render: (value) => <span className="muted">{formatDateTime(value)}</span> },
     {
-      title: '事件 / 标题',
+      title: '',
+      width: 90,
       render: (_, record) => (
-        <div>
-          <div style={{ fontSize: 13 }}>{record.payload?.title ?? EVENT_TYPE_LABELS[record.eventType] ?? record.eventType}</div>
-          <div className="muted">{EVENT_TYPE_LABELS[record.eventType] ?? record.eventType}</div>
-        </div>
+        <Button
+          size="mini"
+          loading={retryMutation.isPending && retryMutation.variables === record.id}
+          onClick={() => retryMutation.mutate(record.id)}
+        >
+          重试
+        </Button>
       ),
     },
-    { title: '工作区', render: (_, record) => record.workspace?.name ?? '—', width: 150 },
-    {
-      title: '渠道',
-      width: 180,
-      render: (_, record) =>
-        record.channel ? (
-          <div>
-            <div style={{ fontSize: 13 }}>{record.channel.name}</div>
-            <div className="muted">{record.channel.channelType}</div>
-          </div>
-        ) : (
-          <span className="muted">已删除</span>
-        ),
-    },
-    {
-      title: '状态',
-      width: 100,
-      render: (_, record) => {
-        const meta = OUTBOX_STATUS_META[record.status];
-        return <Tag color={meta?.color}>{meta?.label ?? record.status}</Tag>;
-      },
-    },
-    { title: '尝试', width: 90, render: (_, record) => `${record.attempts} / ${record.maxAttempts}` },
-    { title: '创建时间', render: (_, record) => formatDateTime(record.createdAt), width: 180 },
-    { title: '发送时间', render: (_, record) => formatDateTime(record.sentAt), width: 180 },
-    {
-      title: '错误',
-      render: (_, record) =>
-        record.errorCode ? (
-          <div>
-            <div className="mono" style={{ color: 'var(--color-danger-6)' }}>
-              {record.errorCode}
-            </div>
-            <div className="muted" style={{ maxWidth: 300 }}>
-              {record.errorMessage}
-            </div>
-          </div>
-        ) : (
-          <span className="muted">—</span>
-        ),
-    },
-    {
-      title: '操作',
-      width: 90,
-      render: (_, record) =>
-        record.status === 'failed' ? (
-          <Popconfirm title="确认重新发送该通知？" onOk={() => retryMutation.mutate(record.id)}>
-            <Button size="mini" type="text" loading={retryMutation.isPending}>
-              重试
-            </Button>
-          </Popconfirm>
-        ) : (
-          <span className="muted">—</span>
-        ),
-    },
   ];
+
+  if (isLoading || !data) {
+    return <Spin style={{ display: 'block', margin: '80px auto' }} />;
+  }
+
+  const { totals } = data;
+  const successRate = totals.total ? totals.sent / totals.total : 0;
 
   return (
     <div>
       <div className="page-header">
         <div>
-          <h2>通知</h2>
-          <p>Notification Outbox 投递记录；失败可手动重发，操作写入审计日志。</p>
+          <h2>通知投递</h2>
+          <p>
+            仅展示投递状态、错误码与失败计数，不展示接收地址、消息标题与工作区明细
+            {data ? ` · 统计时间 ${formatDateTime(data.asOf)}` : ''}
+          </p>
         </div>
+        <RangePicker value={days} onChange={setDays} />
       </div>
 
-      <Card>
-        <div className="filter-bar">
-          <Select
-            placeholder="投递状态"
-            allowClear
-            style={{ width: 140 }}
-            value={status || undefined}
-            onChange={(value) => {
-              setStatus(value ?? '');
-              setPage(1);
-            }}
-          >
-            {(['pending', 'running', 'sent', 'failed', 'cancelled'] as const).map((value) => (
-              <Select.Option key={value} value={value}>
-                {OUTBOX_STATUS_META[value].label}
-              </Select.Option>
-            ))}
-          </Select>
-          <Select
-            placeholder="事件类型"
-            allowClear
-            style={{ width: 160 }}
-            value={eventType || undefined}
-            onChange={(value) => {
-              setEventType(value ?? '');
-              setPage(1);
-            }}
-          >
-            {Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => (
-              <Select.Option key={value} value={value}>
-                {label}
-              </Select.Option>
-            ))}
-          </Select>
-          <span className="muted">共 {query.data?.meta.total ?? 0} 条投递记录</span>
-        </div>
+      <div className="stat-grid">
+        <StatCard title={`近 ${days} 天投递`} value={totals.total} />
+        <StatCard title="成功" value={totals.sent} suffix={`成功率 ${(successRate * 100).toFixed(1)}%`} />
+        <StatCard title="失败" value={totals.failed} accent={totals.failed ? 'red' : undefined} />
+        <StatCard title="待发送" value={totals.pending} accent={totals.pending ? 'orange' : undefined} />
+      </div>
 
+      <GridRow gutter={12} style={{ marginTop: 12 }}>
+        <GridCol span={12}>
+          <Card title="按渠道统计" style={{ minHeight: 260 }}>
+            <Table
+              columns={[
+                { title: '渠道', dataIndex: 'channelType', render: (value: string) => CHANNEL_LABELS[value] ?? value },
+                { title: '投递', dataIndex: 'total', width: 90 },
+                { title: '成功', dataIndex: 'sent', width: 90 },
+                { title: '失败', dataIndex: 'failed', width: 90, render: (value) => (value ? <Tag color="red">{value}</Tag> : '0') },
+                { title: '待发送', dataIndex: 'pending', width: 100 },
+              ]}
+              data={data.byChannel}
+              rowKey="channelType"
+              pagination={false}
+              size="small"
+              noDataElement="该区间暂无投递记录"
+            />
+          </Card>
+        </GridCol>
+        <GridCol span={12}>
+          <Card title={`近 ${days} 天失败原因`} style={{ minHeight: 260 }}>
+            <ErrorCodeTable data={data.topErrors} />
+          </Card>
+        </GridCol>
+      </GridRow>
+
+      <Card title="最近失败记录" style={{ marginTop: 12 }}>
         <Table
+          columns={failureColumns}
+          data={data.recentFailures}
           rowKey="id"
-          columns={columns}
-          data={query.data?.items ?? []}
-          loading={query.isLoading}
-          scroll={{ x: 1300 }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: query.data?.meta.total ?? 0,
-            showTotal: true,
-            onChange: (next) => setPage(next),
-          }}
+          pagination={false}
+          size="small"
+          noDataElement="暂无失败记录"
         />
       </Card>
     </div>

@@ -104,7 +104,7 @@ export function TaskDetailPage() {
                 {
                   label: '商店应用',
                   value: task.storeApp
-                    ? `${STORE_LABELS[task.storeApp.storeType] ?? task.storeApp.storeType} · ${task.storeApp.externalAppId}`
+                    ? (STORE_LABELS[task.storeApp.storeType] ?? task.storeApp.storeType)
                     : '—',
                 },
                 { label: '调度时间', value: formatDateTime(task.scheduledAt) },

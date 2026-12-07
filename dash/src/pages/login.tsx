@@ -31,7 +31,7 @@ export function LoginPage() {
     <div className="login-page">
       <div className="login-card">
         <div className="login-title">
-          <span className="dash-logo-mark">RM</span>
+          <img className="dash-logo-mark" src="/logo-mark.png" alt="ReviewMonitor" width={26} height={26} />
           <Typography.Title heading={5} style={{ margin: 0 }}>
             ReviewMonitor 管理后台
           </Typography.Title>

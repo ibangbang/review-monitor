@@ -27,7 +27,7 @@ export function ApplicationsPage() {
       render: (_, record) => (
         <div>
           <div style={{ fontWeight: 500 }}>{record.name}</div>
-          <div className="muted mono">{record.bundleId ?? record.packageName ?? record.id}</div>
+          <div className="muted mono">{record.id}</div>
         </div>
       ),
     },
@@ -40,7 +40,6 @@ export function ApplicationsPage() {
             {record.storeApps.map((storeApp) => (
               <div key={storeApp.id} style={{ fontSize: 12 }}>
                 <Tag size="small">{STORE_LABELS[storeApp.storeType] ?? storeApp.storeType}</Tag>
-                <span className="mono">{storeApp.externalAppId}</span>
                 {storeApp.status !== 'active' ? (
                   <Tag size="small" color="orange" style={{ marginLeft: 6 }}>
                     {storeApp.status}

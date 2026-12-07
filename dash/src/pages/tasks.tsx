@@ -56,7 +56,6 @@ export function TasksPage() {
         record.storeApp ? (
           <div>
             <Tag size="small">{STORE_LABELS[record.storeApp.storeType] ?? record.storeApp.storeType}</Tag>
-            <span className="mono">{record.storeApp.externalAppId}</span>
           </div>
         ) : (
           <span className="muted">—</span>

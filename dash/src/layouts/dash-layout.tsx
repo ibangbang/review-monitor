@@ -6,8 +6,8 @@ import {
   IconApps,
   IconDashboard,
   IconFile,
-  IconHeart,
-  IconLink,
+  IconSync,
+  IconThunderbolt,
   IconLock,
   IconNotification,
   IconPoweroff,
@@ -25,11 +25,11 @@ const NAV_ITEMS = [
   { key: '/users', label: '用户', icon: <IconUser /> },
   { key: '/workspaces', label: '工作区', icon: <IconUserGroup /> },
   { key: '/applications', label: '应用', icon: <IconApps /> },
-  { key: '/reviews', label: '评价', icon: <IconStar /> },
+  { key: '/content', label: '内容统计', icon: <IconStar /> },
   { key: '/tasks', label: '同步任务', icon: <IconSchedule /> },
-  { key: '/integrations', label: '商店集成', icon: <IconLink /> },
-  { key: '/notifications', label: '通知', icon: <IconNotification /> },
-  { key: '/system-health', label: '系统健康', icon: <IconHeart /> },
+  { key: '/sync', label: '采集健康', icon: <IconSync /> },
+  { key: '/notifications', label: '通知投递', icon: <IconNotification /> },
+  { key: '/system-health', label: '系统健康', icon: <IconThunderbolt /> },
   { key: '/audit-logs', label: '审计日志', icon: <IconFile /> },
 ];
 
@@ -56,7 +56,7 @@ export function DashLayout() {
     <Layout className="dash-layout">
       <Sider collapsible breakpoint="xl" width={216}>
         <div className="dash-logo">
-          <span className="dash-logo-mark">RM</span>
+          <img className="dash-logo-mark" src="/logo-mark.png" alt="ReviewMonitor" width={26} height={26} />
           <span className="dash-logo-text">ReviewMonitor</span>
         </div>
         <Menu
