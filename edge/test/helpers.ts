@@ -81,3 +81,13 @@ export async function registerUser(prefix = 'user'): Promise<RegisteredUser> {
     workspacePublicId: res.body.data.workspacePublicId,
   };
 }
+
+/** 需要读取原始响应（CSV / 头部 / 非 JSON 体）时用这个。 */
+export async function apiRaw(
+  path: string,
+  options: { method?: string; cookie?: string; headers?: Record<string, string> } = {},
+): Promise<Response> {
+  const headers: Record<string, string> = { ...options.headers };
+  if (options.cookie) headers.cookie = options.cookie;
+  return app.request(`/api/v1${path}`, { method: options.method ?? 'GET', headers }, testEnv);
+}

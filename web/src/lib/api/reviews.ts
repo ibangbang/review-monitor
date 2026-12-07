@@ -1,4 +1,4 @@
-import { requestData, requestList } from './client';
+import { requestBlob, requestData, requestList } from './client';
 import type {
   Review,
   ReviewDetail,
@@ -41,6 +41,21 @@ export function fetchReview(id: string, workspaceId: string) {
 
 export function updateReviewStatus(id: string, status: ReviewStatus, workspaceId: string) {
   return requestData<Review>(`/reviews/${id}/status`, { method: 'PATCH', body: { status }, workspaceId });
+}
+
+/** 批量改内部状态：一次请求处理列表勾选的评论。 */
+export function bulkUpdateReviewStatus(ids: string[], status: ReviewStatus, workspaceId: string) {
+  return requestData<{ updated: number; missing: string[] }>('/reviews/bulk-status', {
+    method: 'PATCH',
+    body: { ids, status },
+    workspaceId,
+  });
+}
+
+/** 按当前筛选导出 CSV，返回浏览器可直接保存的 blob。 */
+export function exportReviews(params: ReviewListParams, workspaceId: string) {
+  const { page: _page, pageSize: _pageSize, ...query } = params;
+  return requestBlob('/reviews/export', { workspaceId, query: query as Record<string, string | number | undefined> });
 }
 
 export function fetchReviewNotes(id: string, workspaceId: string) {

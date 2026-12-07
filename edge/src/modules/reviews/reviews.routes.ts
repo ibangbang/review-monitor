@@ -4,6 +4,7 @@ import { ok, paginated, parseBody, parseQuery } from '../../lib/http';
 import { authMiddleware } from '../auth/auth.middleware';
 import { workspaceMiddleware } from '../workspaces/workspaces.middleware';
 import {
+  bulkUpdateStatusSchema,
   createReviewNoteSchema,
   replyReviewSchema,
   reviewListQuerySchema,
@@ -11,6 +12,8 @@ import {
 } from './reviews.schema';
 import {
   addReviewNote,
+  bulkUpdateReviewStatus,
+  exportReviewsCsv,
   getReviewDetail,
   listCountries,
   listReviewEvents,
@@ -29,8 +32,23 @@ reviewsRoutes.get('/', async (c) => {
   return paginated(c, await listReviews(c, query));
 });
 
-/** Must be registered before `/:id` so "countries" is not treated as an id. */
+/** Must be registered before `/:id` so "countries" / "export" are not treated as ids. */
 reviewsRoutes.get('/countries', async (c) => ok(c, await listCountries(c)));
+
+reviewsRoutes.get('/export', async (c) => {
+  const query = parseQuery(c, reviewListQuerySchema);
+  const { csv, filename } = await exportReviewsCsv(c, query);
+  return c.body(csv, 200, {
+    'content-type': 'text/csv; charset=utf-8',
+    'content-disposition': `attachment; filename="${filename}"`,
+  });
+});
+
+reviewsRoutes.patch('/bulk-status', async (c) => {
+  const dto = await parseBody(c, bulkUpdateStatusSchema);
+  const actorUserId = String(c.get('user')!.id);
+  return ok(c, await bulkUpdateReviewStatus(c, dto, actorUserId));
+});
 
 reviewsRoutes.get('/:id', async (c) => ok(c, await getReviewDetail(c, c.req.param('id'))));
 

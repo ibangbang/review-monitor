@@ -1,16 +1,23 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { MessageSquare, Search, SlidersHorizontal } from 'lucide-react';
+import { Download, MessageSquare, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useActiveWorkspace } from '@/store/session';
 import { qk } from '@/lib/queryKeys';
-import { fetchReviewCountries, fetchReviews, updateReviewStatus } from '@/lib/api/reviews';
+import {
+  bulkUpdateReviewStatus,
+  exportReviews,
+  fetchReviewCountries,
+  fetchReviews,
+  updateReviewStatus,
+} from '@/lib/api/reviews';
 import { fetchApplications } from '@/lib/api/applications';
 import type { Review, ReviewSentiment, ReviewStatus, ReviewTopic } from '@/types/api';
 import { PageHeader, LoadingBlock, ErrorBlock } from '@/components/common/page';
 import { StoreBadge } from '@/components/common/status';
 import { Badge } from '@/components/ui/badge';
 import { ReviewStatusSelect } from '@/components/common/review-status';
+import { REVIEW_STATUS_LABELS } from '@/components/common/status';
 import { SentimentBadge, TopicChips } from '@/components/common/sentiment';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
@@ -38,6 +45,8 @@ export function ReviewsPage() {
   const [params, setParams] = useSearchParams();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkStatus, setBulkStatus] = useState<ReviewStatus>('resolved');
 
   const filters = useMemo(
     () => ({
@@ -87,6 +96,40 @@ export function ReviewsPage() {
     },
   });
 
+  const bulkMutation = useMutation({
+    mutationFn: () => bulkUpdateReviewStatus(selected, bulkStatus, workspaceId as string),
+    onSuccess: (result) => {
+      const label = REVIEW_STATUS_LABELS[bulkStatus] ?? bulkStatus;
+      toast.push(
+        'success',
+        result.missing.length
+          ? `${result.updated} 条已标记为${label}，${result.missing.length} 条未找到`
+          : `${result.updated} 条已标记为${label}`,
+      );
+      setSelected([]);
+      queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
+    },
+    onError: (error: unknown) => {
+      toast.push('error', error instanceof Error ? error.message : '批量更新失败');
+    },
+  });
+
+  const exportMutation = useMutation({
+    mutationFn: () => exportReviews(filters, workspaceId as string),
+    onSuccess: ({ blob, filename }) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+    onError: (error: unknown) => {
+      toast.push('error', error instanceof Error ? error.message : '导出失败');
+    },
+  });
+
   function patchFilter(key: string, value: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -95,6 +138,12 @@ export function ReviewsPage() {
     if (key !== 'page') next.delete('page');
     setParams(next, { replace: true });
   }
+
+  // 翻页或换筛选后清空勾选，避免误操作看不见的行。
+  const itemIds = listQuery.data?.items.map((review) => review.id).join(',') ?? '';
+  useEffect(() => {
+    setSelected([]);
+  }, [itemIds]);
 
   const total = listQuery.data?.total ?? 0;
   const page = filters.page;
@@ -190,6 +239,16 @@ export function ReviewsPage() {
           ))}
         </Select>
 
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 px-2.5 text-[12.5px]"
+          loading={exportMutation.isPending}
+          onClick={() => exportMutation.mutate()}
+        >
+          {exportMutation.isPending ? null : <Download className="h-3.5 w-3.5" />} 导出 CSV
+        </Button>
+
         {params.toString() ? (
           <Button
             variant="ghost"
@@ -217,10 +276,44 @@ export function ReviewsPage() {
         />
       ) : (
         <>
+          {selected.length ? (
+            <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-5 py-2.5">
+              <span className="text-[12.5px]">已选 {selected.length} 条</span>
+              <Select
+                className="h-7 w-[8.5rem] text-[12.5px]"
+                value={bulkStatus}
+                onChange={(event) => setBulkStatus(event.target.value as ReviewStatus)}
+              >
+                {(Object.keys(REVIEW_STATUS_LABELS) as ReviewStatus[]).map((status) => (
+                  <option key={status} value={status}>
+                    {REVIEW_STATUS_LABELS[status]}
+                  </option>
+                ))}
+              </Select>
+              <Button size="xs" loading={bulkMutation.isPending} onClick={() => bulkMutation.mutate()}>
+                批量标记
+              </Button>
+              <Button variant="ghost" size="xs" onClick={() => setSelected([])}>
+                <X /> 清除选择
+              </Button>
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto">
               <Table>
                 <THead>
                   <TR>
+                    <TH className="w-8">
+                      <input
+                        type="checkbox"
+                        aria-label="全选本页"
+                        className="h-3.5 w-3.5 accent-foreground align-middle"
+                        checked={Boolean(itemIds) && selected.length === listQuery.data.items.length}
+                        onChange={(event) =>
+                          setSelected(event.target.checked ? listQuery.data.items.map((review) => review.id) : [])
+                        }
+                      />
+                    </TH>
                     <TH className="w-28">评分</TH>
                     <TH>评论</TH>
                     <TH className="hidden w-40 lg:table-cell">应用 / 市场</TH>
@@ -232,6 +325,21 @@ export function ReviewsPage() {
                 <TBody>
                   {listQuery.data.items.map((review: Review) => (
                     <TR key={review.id} className="align-top">
+                      <TD>
+                        <input
+                          type="checkbox"
+                          aria-label="选择该评论"
+                          className="h-3.5 w-3.5 accent-foreground align-middle"
+                          checked={selected.includes(review.id)}
+                          onChange={(event) =>
+                            setSelected((current) =>
+                              event.target.checked
+                                ? [...current, review.id]
+                                : current.filter((id) => id !== review.id),
+                            )
+                          }
+                        />
+                      </TD>
                       <TD>
                         <StarRating rating={review.rating} size={12} />
                       </TD>

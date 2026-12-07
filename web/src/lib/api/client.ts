@@ -112,3 +112,48 @@ export async function requestList<T>(
     pageSize: response.meta.pageSize ?? pageSize ?? 20,
   };
 }
+
+/**
+ * 二进制下载（CSV 导出）。响应不是 JSON 信封，所以单独走一条通道，
+ * 仍然复用 401 广播与错误体解析。
+ */
+export async function requestBlob(
+  path: string,
+  options: { workspaceId?: string | null; query?: Record<string, string | number | boolean | null | undefined> } = {},
+): Promise<{ blob: Blob; filename: string }> {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    if (value === undefined || value === null || value === '') continue;
+    search.set(key, String(value));
+  }
+  const queryString = search.toString();
+  const headers: Record<string, string> = {};
+  if (options.workspaceId) headers['X-Workspace-Id'] = options.workspaceId;
+
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}${path}${queryString ? `?${queryString}` : ''}`, {
+      headers,
+      credentials: 'include',
+    });
+  } catch {
+    throw new ApiError(0, { code: 'NETWORK_ERROR', message: '网络异常，请检查 API 服务是否运行' });
+  }
+  if (response.status === 401) {
+    window.dispatchEvent(new CustomEvent('reviewmonitor:unauthorized'));
+  }
+  if (!response.ok) {
+    const text = await response.text();
+    let error: ApiErrorPayload = { code: 'REQUEST_FAILED', message: `导出失败（${response.status}）` };
+    try {
+      const payload = JSON.parse(text) as { error?: ApiErrorPayload };
+      if (payload.error) error = payload.error;
+    } catch {
+      // 非 JSON 错误体，用默认文案
+    }
+    throw new ApiError(response.status, error);
+  }
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const match = /filename="?([^";]+)"?/.exec(disposition);
+  return { blob: await response.blob(), filename: match?.[1] ?? 'reviews.csv' };
+}

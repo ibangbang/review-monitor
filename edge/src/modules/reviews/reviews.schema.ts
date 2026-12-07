@@ -67,3 +67,12 @@ export const replyReviewSchema = z
   .strict();
 
 export type ReplyReviewInput = z.infer<typeof replyReviewSchema>;
+
+export const bulkUpdateStatusSchema = z
+  .object({
+    ids: z.array(z.string().min(1).max(26)).min(1).max(200),
+    status: z.enum(REVIEW_STATUSES),
+  })
+  .strict();
+
+export type BulkUpdateStatusInput = z.infer<typeof bulkUpdateStatusSchema>;

@@ -1,3 +1,4 @@
+import { TOPIC_LABELS } from '../../analysis/types';
 import { CredentialCrypto } from '../../lib/crypto';
 import { DomainError } from '../../lib/errors';
 import type { AppContext } from '../../lib/http';
@@ -175,16 +176,15 @@ export interface PaginatedReviews {
   pageSize: number;
 }
 
-export async function listReviews(
-  c: AppContext,
-  query: ReviewListQuery,
-): Promise<PaginatedReviews> {
-  const workspace = c.get('workspace')!;
+function buildReviewFilters(
+  workspaceId: number,
+  query: Omit<ReviewListQuery, 'page' | 'pageSize'>,
+): { where: string; params: Array<string | number> } {
   const conditions = [
     'r.workspace_id = ?',
     "r.application_id NOT IN (SELECT id FROM applications WHERE status = 'archived')",
   ];
-  const params: Array<string | number> = [workspace.id];
+  const params: Array<string | number> = [workspaceId];
 
   if (query.applicationId) {
     conditions.push(
@@ -234,7 +234,15 @@ export async function listReviews(
     params.push(new Date(query.to).toISOString());
   }
 
-  const where = conditions.join(' AND ');
+  return { where: conditions.join(' AND '), params };
+}
+
+export async function listReviews(
+  c: AppContext,
+  query: ReviewListQuery,
+): Promise<PaginatedReviews> {
+  const workspace = c.get('workspace')!;
+  const { where, params } = buildReviewFilters(workspace.id, query);
   const totalRow = await c.env.DB.prepare(
     `SELECT COUNT(*) AS total FROM reviews r WHERE ${where}`,
   )
@@ -621,4 +629,165 @@ function parseJsonText(value: string | null): unknown {
   } catch {
     return null;
   }
+}
+
+export interface BulkUpdateStatusInput {
+  ids: string[];
+  status: string;
+}
+
+/**
+ * 批量改内部处理状态：一次 PATCH 处理列表里勾选的评论。
+ * 找不到的公开 ID 不会报错，放进 `missing` 让前端提示。
+ */
+export async function bulkUpdateReviewStatus(
+  c: AppContext,
+  input: BulkUpdateStatusInput,
+  actorUserId: string,
+): Promise<{ updated: number; missing: string[] }> {
+  const workspace = c.get('workspace')!;
+  const ids = [...new Set(input.ids)];
+  if (ids.length === 0) return { updated: 0, missing: [] };
+
+  const placeholders = ids.map(() => '?').join(', ');
+  const found = await c.env.DB.prepare(
+    `SELECT id, public_id, internal_status FROM reviews
+      WHERE workspace_id = ? AND public_id IN (${placeholders})`,
+  )
+    .bind(workspace.id, ...ids)
+    .all<{ id: number; public_id: string; internal_status: string }>();
+
+  const seen = new Set(found.results.map((row) => row.public_id));
+  const missing = ids.filter((id) => !seen.has(id));
+  const changed = found.results.filter((row) => row.internal_status !== input.status);
+  if (changed.length === 0) return { updated: 0, missing };
+
+  const now = nowIso();
+  const statements: D1PreparedStatement[] = [];
+  for (const row of changed) {
+    statements.push(
+      c.env.DB.prepare('UPDATE reviews SET internal_status = ?, updated_at = ? WHERE id = ?').bind(
+        input.status,
+        now,
+        row.id,
+      ),
+    );
+    statements.push(
+      c.env.DB.prepare(
+        `INSERT INTO review_events
+           (public_id, workspace_id, review_id, event_type, old_values, new_values, source, created_at)
+         VALUES (?, ?, ?, 'status_changed', ?, ?, 'user', ?)`,
+      ).bind(
+        newPublicId(),
+        workspace.id,
+        row.id,
+        JSON.stringify({ internalStatus: row.internal_status }),
+        JSON.stringify({ internalStatus: input.status, actorUserId, bulk: true }),
+        now,
+      ),
+    );
+  }
+  await c.env.DB.batch(statements);
+  return { updated: changed.length, missing };
+}
+
+const EXPORT_LIMIT = 5000;
+
+
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  let text = String(value);
+  // 防止 Excel 把以 = + - @ 开头的单元格当公式执行。
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+interface ExportRow {
+  app_name: string | null;
+  store_type: string;
+  external_review_id: string;
+  rating: number;
+  sentiment: string | null;
+  topics: string | null;
+  title: string | null;
+  content: string | null;
+  author_name: string | null;
+  country_code: string | null;
+  language_code: string | null;
+  app_version: string | null;
+  source_created_at: string;
+  internal_status: string;
+  developer_reply: string | null;
+}
+
+/**
+ * 按当前筛选导出 CSV（最多 5000 行，覆盖内部排查和运营周报的场景）。
+ * 路由必须注册在 `/:id` 之前，否则 "export" 会被当成评论 ID。
+ */
+export async function exportReviewsCsv(
+  c: AppContext,
+  query: ReviewListQuery,
+): Promise<{ csv: string; filename: string }> {
+  const workspace = c.get('workspace')!;
+  const { where, params } = buildReviewFilters(workspace.id, query);
+  const [sortColumn, sortDirection] = SORT_SQL[query.sort ?? 'newest'];
+  const rows = await c.env.DB.prepare(
+    `SELECT a.name AS app_name, r.store_type, r.external_review_id, r.rating, r.sentiment,
+            r.topics, r.title, r.content, r.author_name, r.country_code, r.language_code,
+            r.app_version, r.source_created_at, r.internal_status, r.developer_reply
+       FROM reviews r
+       LEFT JOIN applications a ON a.id = r.application_id
+      WHERE ${where}
+      ORDER BY ${sortColumn} ${sortDirection}, r.id DESC
+      LIMIT ${EXPORT_LIMIT}`,
+  )
+    .bind(...params)
+    .all<ExportRow>();
+
+  const header = [
+    '应用',
+    '市场',
+    '外部评论ID',
+    '评分',
+    '情感',
+    '主题',
+    '标题',
+    '内容',
+    '作者',
+    '国家',
+    '语言',
+    '版本',
+    '来源时间',
+    '内部状态',
+    '开发者回复',
+  ];
+  const lines = [header.join(',')];
+  for (const row of rows.results) {
+    const topics = parseTopics(row.topics)
+      .map((topic) => TOPIC_LABELS[topic as keyof typeof TOPIC_LABELS] ?? topic)
+      .join('/');
+    lines.push(
+      [
+        row.app_name ?? '',
+        STORE_LABELS[row.store_type] ?? row.store_type,
+        row.external_review_id,
+        row.rating,
+        row.sentiment ?? '',
+        topics,
+        row.title ?? '',
+        row.content ?? '',
+        row.author_name ?? '',
+        row.country_code ?? '',
+        row.language_code ?? '',
+        row.app_version ?? '',
+        row.source_created_at,
+        row.internal_status,
+        row.developer_reply ?? '',
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+  }
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  return { csv: `\ufeff${lines.join('\r\n')}`, filename: `reviews-${date}.csv` };
 }

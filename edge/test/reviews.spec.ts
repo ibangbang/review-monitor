@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { newPublicId } from '../src/lib/ids';
-import { api, registerUser, testEnv, type RegisteredUser } from './helpers';
+import { api, apiRaw, registerUser, testEnv, type RegisteredUser } from './helpers';
 
 interface SeededApp {
   id: number;
@@ -360,6 +360,58 @@ describe('reviews', () => {
     });
     expect(unknownStore.status).toBe(422);
     expect(unknownStore.body.error.code).toBe('STORE_NOT_SUPPORTED');
+  });
+
+  test('bulk updates internal status and reports unknown ids', async () => {
+    const owner = await registerUser('reviews-bulk');
+    const workspaceId = await workspaceInternalId(owner.workspacePublicId);
+    const app = await seedApp(workspaceId, { name: 'Bulk App' });
+    const first = await seedReview(workspaceId, app, { rating: 1 });
+    const second = await seedReview(workspaceId, app, { rating: 2 });
+    const missing = newPublicId();
+
+    const response = await api('/reviews/bulk-status', {
+      method: 'PATCH',
+      ...auth(owner),
+      body: { ids: [first, second, missing], status: 'resolved' },
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.updated).toBe(2);
+    expect(response.body.data.missing).toEqual([missing]);
+
+    for (const id of [first, second]) {
+      const detail = await api(`/reviews/${id}`, auth(owner));
+      expect(detail.body.data.internalStatus).toBe('resolved');
+      const statusEvent = detail.body.data.events.find(
+        (event: { eventType: string }) => event.eventType === 'status_changed',
+      );
+      expect(statusEvent).toBeTruthy();
+    }
+  });
+
+  test('exports filtered reviews as CSV', async () => {
+    const owner = await registerUser('reviews-export');
+    const workspaceId = await workspaceInternalId(owner.workspacePublicId);
+    const app = await seedApp(workspaceId, { name: 'Export App' });
+    await seedReview(workspaceId, app, {
+      rating: 1,
+      title: '崩溃, 很严重',
+      content: '打开就闪退',
+      country: 'CN',
+    });
+    await seedReview(workspaceId, app, { rating: 5, title: 'Nice', content: 'Great app' });
+
+    const response = await apiRaw('/reviews/export?rating=1', auth(owner));
+    expect(response.status).toBe(200);
+    expect(String(response.headers.get('content-type'))).toContain('text/csv');
+    expect(String(response.headers.get('content-disposition'))).toContain('attachment');
+    const csv = await response.text();
+    const lines = csv.trim().split('\n');
+    expect(lines[0]).toContain('应用');
+    expect(lines[0]).toContain('评分');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain('"崩溃, 很严重"');
+    expect(lines[1]).toContain('Export App');
   });
 
   test('denies access without workspace context or membership', async () => {
