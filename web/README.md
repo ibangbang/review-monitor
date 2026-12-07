@@ -15,7 +15,7 @@ pnpm build      # 产物在 dist/
 
 ## 演示账号
 
-`demo-ui@reviewmonitor.local` / `demo12345`。登录页在开发模式下已预填该账号并显示提示，直接点「登录」即可；登录后可见「演示工作区」，内含两个应用与 48 条 mock 商店评价。生产构建默认不展示，需要时设 `VITE_SHOW_TEST_ACCOUNTS=true` 重新构建。
+演示账号 `demo-ui@reviewmonitor.local` 由 `SEED_DEMO=true pnpm --dir api seed` 创建（密码定义在 `api/src/database/seed.ts`），登录后可见「演示工作区」，内含两个应用与 48 条 mock 商店评价。登录页不预填账号、不展示测试提示，生产构建不包含任何演示凭据。
 
 渲染期异常由 `src/components/common/error-boundary.tsx` 兜底，会显示错误信息而不是白屏。
 

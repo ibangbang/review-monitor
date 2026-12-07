@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label, FieldError } from '@/components/ui/label';
 import { AuthLayout } from './auth-layout';
-import { SHOW_TEST_ACCOUNTS, TEST_ACCOUNT } from '@/lib/test-accounts';
 import { useSession } from '@/store/session';
 
 const schema = z.object({
@@ -29,9 +28,7 @@ export function LoginPage() {
   const from = (location.state as { from?: string } | null)?.from;
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: SHOW_TEST_ACCOUNTS
-      ? { email: TEST_ACCOUNT.email, password: TEST_ACCOUNT.password }
-      : { email: '', password: '' },
+    defaultValues: { email: '', password: '' },
   });
 
   const mutation = useMutation({
@@ -78,13 +75,6 @@ export function LoginPage() {
       }
     >
       <form className="space-y-4" onSubmit={form.handleSubmit((values) => mutation.mutate(values))}>
-        {SHOW_TEST_ACCOUNTS ? (
-          <div className="space-y-1 rounded-md border border-dashed bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            <p className="font-medium text-foreground">测试账号（已预填，可直接登录）</p>
-            <p className="font-mono">{TEST_ACCOUNT.email} / {TEST_ACCOUNT.password}</p>
-            <p>{TEST_ACCOUNT.hint}</p>
-          </div>
-        ) : null}
         <div>
           <Label htmlFor="email">邮箱</Label>
           <Input id="email" type="email" autoComplete="email" placeholder="you@example.com" {...form.register('email')} />
