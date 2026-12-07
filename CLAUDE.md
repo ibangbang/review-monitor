@@ -236,6 +236,18 @@ Web 面向工作区用户，Dash 面向平台管理员，两者身份与数据�
 
 `review_tasks` 只保留最新错误，历史在 `review_task_attempts`（唯一 `(task_id, attempt_no)`）。`notification_rules.application_ids` / `channel_ids` 存内部数字 ID（NULL=全部），API 层与公开 ID 互转——Worker 直接按内部 ID 匹配。
 
+## 评论分析（情感 / 主题）
+
+供应商无关的本地分析器，不调用外部模型（用户决定「先不做 AI」时选了这条路）。扩展点是 `ReviewAnalyzer` 接口，接 Workers AI / Claude 时新增一个实现并在 `analyzePendingReviews` 调用处传入即可，不要改调用方协议。
+
+- `edge/src/analysis/types.ts`：`SENTIMENTS = ['positive','neutral','negative']`、`REVIEW_TOPICS`（bugs/performance/ui/features/pricing/ads/support/account/content/other）、`TOPIC_LABELS`、`AnalyzerInput`/`AnalyzerOutput`/`ReviewAnalyzer`。
+- `edge/src/analysis/heuristic.ts`：`heuristicAnalyzer.version = 'heuristic-v1'`，星级先验 + 关键词短语计分（强负面 -0.4/条上限 -0.8，轻负面 -0.2/条上限 -0.4，正面 +0.25/条上限 +0.5，遇转折词正面减半），阈值 ±0.4；主题按命中数取前 3；无正文时直接按星级判定。
+- `edge/src/analysis/pipeline.ts`：`analyzePendingReviews(db, {limit, analyzer})` 取 `analyzed_at IS NULL` 按 id 升序，`db.batch()` 写回，返回 `{analyzed, remaining, version}`。
+- 接入：`edge/src/worker/tick.ts` 在通知阶段后、`cleanupRetention()` 前跑一批（`ANALYSIS_BATCH_SIZE`，默认 40），失败只 warn 不影响入库；`TickSummary.analysis` 记录结果。
+- 表层：`edge/migrations/0002_review_analysis.sql` 给 `reviews` 加 `sentiment/sentiment_score/topics/analysis_version/analyzed_at`（`topics` 是 JSON 数组文本）；`GET /reviews` 支持 `sentiment`、`topic` 筛选；`GET /analytics/sentiment` 返回 `totals`（含 `analyzed/unanalyzed` 与三个 ratio）、`buckets`、`topics`（前 8，带 `negativeCount`）。
+- Web：`web/src/components/common/sentiment.tsx`（`SENTIMENT_LABELS`/`SENTIMENT_TONES`/`TOPIC_LABELS`/`SentimentBadge`/`TopicChips`）；评论列表行内展示 + 「全部情感」筛选；详情页「情感与主题」卡；分析页「评论情感」「常见主题」两卡（主题点击跳 `/app/reviews?topic=`）。
+- 换算法或换模型后要把 `analysis_version` 更新并批量重跑（把 `analyzed_at` 置 NULL 或按 version 过滤），否则新旧结果会混在一起。
+
 ## Adapter 契约
 
 ```ts
