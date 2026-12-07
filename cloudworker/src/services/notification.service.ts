@@ -21,6 +21,14 @@ function buildPayload(raw: unknown): NotificationPayload {
   const data = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Record<string, unknown>;
   const rating = Number(data.rating ?? 0);
   const fields: Array<{ label: string; value: string }> = [];
+  if (Array.isArray(data.fields)) {
+    for (const item of data.fields) {
+      const field = item as { label?: unknown; value?: unknown };
+      if (field && typeof field.label === 'string' && field.value !== undefined && field.value !== null) {
+        fields.push({ label: field.label, value: String(field.value) });
+      }
+    }
+  }
   if (data.ratingStars) fields.push({ label: '评分', value: String(data.ratingStars) });
   if (data.storeLabel) fields.push({ label: '市场', value: String(data.storeLabel) });
   if (data.authorName) fields.push({ label: '用户', value: String(data.authorName) });

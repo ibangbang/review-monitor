@@ -91,3 +91,10 @@ export class CreateReviewNoteDto {
   @MaxLength(2000)
   content!: string;
 }
+
+export class ReplyReviewDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(5000)
+  body!: string;
+}

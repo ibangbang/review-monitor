@@ -7,12 +7,33 @@ export interface ValidationResult {
   metadata?: Record<string, unknown>;
 }
 
+export type ReplyInput = {
+  externalAppId: string;
+  reviewExternalId: string;
+  body: string;
+};
+
+export type ReplyResult = { repliedAt: Date };
+
+/** 发布回复失败时抛出，code 会直接透出给前端（如 REVIEW_ALREADY_REPLIED） */
+export class ReplyError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ReplyError';
+  }
+}
+
 export interface StoreAdapter {
   readonly storeType: StoreType;
   readonly version: string;
   readonly capabilities: string[];
   validateCredentialShape(credentials: Record<string, unknown>): string[];
   validateConnection(credentials: Record<string, unknown>): Promise<ValidationResult>;
+  /** 可选：把开发者回复发布到商店 */
+  replyToReview?(credentials: Record<string, unknown>, input: ReplyInput): Promise<ReplyResult>;
 }
 
 export const STORE_LABELS: Record<StoreType, string> = {

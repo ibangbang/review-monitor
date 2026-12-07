@@ -94,14 +94,82 @@ export class StoreAppQueryDto extends PaginationQueryDto {
   status?: 'active' | 'paused' | 'disabled';
 }
 
+export class StoreAppListQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(26)
+  applicationId?: string;
+
+  @IsOptional()
+  @IsIn(STORE_TYPES)
+  storeType?: StoreType;
+
+  @IsOptional()
+  @IsIn(['active', 'paused', 'disabled'])
+  status?: 'active' | 'paused' | 'disabled';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  keyword?: string;
+}
+
+/** 商店配置：一个应用在一个市场的上架信息（ID、商店页链接、商店里的应用名）。 */
+export class CreateApplicationStoreDto {
+  @IsIn(STORE_TYPES)
+  storeType!: StoreType;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  externalAppId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  displayName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  storeUrl?: string;
+
+  @IsOptional()
+  @IsIn(['active', 'disabled'])
+  status?: 'active' | 'disabled';
+}
+
+export class UpdateApplicationStoreDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  externalAppId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  displayName?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  storeUrl?: string | null;
+
+  @IsOptional()
+  @IsIn(['active', 'disabled'])
+  status?: 'active' | 'disabled';
+}
+
 export class CreateStoreAppDto {
   @IsIn(STORE_TYPES)
   storeType!: StoreType;
 
+  /** 可省略：按 storeType 从应用的 Bundle ID / 包名推导 */
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
-  externalAppId!: string;
+  externalAppId?: string;
 
   @IsOptional()
   @IsString()
@@ -141,6 +209,12 @@ export class CreateStoreAppDto {
 }
 
 export class UpdateStoreAppDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  externalAppId?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(2)

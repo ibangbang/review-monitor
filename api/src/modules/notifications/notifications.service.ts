@@ -96,7 +96,7 @@ export class NotificationsService {
   async testChannel(workspaceId: string, publicId: string) {
     const channel = await this.findChannel(workspaceId, publicId);
     const config = this.decryptConfig(channel);
-    const result = await this.sender.send(config, {
+    const result = await this.sender.send(channel.channelType, config, {
       type: 'test',
       title: 'ReviewMonitor 测试通知',
       message: `通知渠道「${channel.name}」配置成功。`,
@@ -186,6 +186,18 @@ export class NotificationsService {
     await this.rules.delete({ id: rule.id });
   }
 
+  /** 清空发送记录：删除已结束（sent/failed/cancelled）的投递记录，保留排队中与执行中的。 */
+  async clearHistory(workspaceId: string): Promise<{ deleted: number }> {
+    const result = await this.outbox
+      .createQueryBuilder()
+      .delete()
+      .from(NotificationOutbox)
+      .where('workspace_id = :workspaceId', { workspaceId })
+      .andWhere("status IN ('sent', 'failed', 'cancelled')")
+      .execute();
+    return { deleted: result.affected ?? 0 };
+  }
+
   async history(workspaceId: string, query: NotificationHistoryQueryDto) {
     const qb = this.outbox
       .createQueryBuilder('outbox')
@@ -267,6 +279,23 @@ export class NotificationsService {
       }
       if (typeof chatId !== 'string' || !TELEGRAM_CHAT_PATTERN.test(chatId)) {
         throw DomainException.badRequest('INVALID_TELEGRAM_CHAT_ID', 'chatId must be a numeric id or @channel');
+      }
+      return;
+    }
+    if (type === 'feishu') {
+      if (typeof config.url !== 'string' || !config.url.trim()) {
+        throw DomainException.badRequest('INVALID_FEISHU_URL', '飞书机器人 Webhook 地址不能为空');
+      }
+      try {
+        await this.sender.assertSafeUrl(config.url);
+      } catch (error) {
+        throw DomainException.badRequest(
+          'INVALID_FEISHU_URL',
+          error instanceof Error ? error.message : 'Invalid webhook URL',
+        );
+      }
+      if (config.secret !== undefined && (typeof config.secret !== 'string' || config.secret.length > 256)) {
+        throw DomainException.badRequest('INVALID_FEISHU_SECRET', '签名密钥必须是不超过 256 字符的字符串');
       }
       return;
     }

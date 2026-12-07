@@ -37,7 +37,7 @@ export class AnalyticsService {
               COALESCE(SUM(CASE WHEN rating <= 2 THEN 1 ELSE 0 END), 0) AS lowRatingCount,
               AVG(rating) AS averageRating
          FROM reviews
-        WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at <= ?${scopeSql}`,
+        WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at <= ? AND application_id NOT IN (SELECT id FROM applications WHERE status = 'archived')${scopeSql}`,
       [workspaceId, range.from, range.to, ...scopeParams],
     );
 
@@ -46,14 +46,14 @@ export class AnalyticsService {
     const [previous] = await this.dataSource.query<Array<Record<string, string>>>(
       `SELECT COUNT(*) AS reviewCount
          FROM reviews
-        WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at < ?${scopeSql}`,
+        WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at < ? AND application_id NOT IN (SELECT id FROM applications WHERE status = 'archived')${scopeSql}`,
       [workspaceId, previousFrom, range.from, ...scopeParams],
     );
 
     const [pending] = await this.dataSource.query<Array<Record<string, string>>>(
       `SELECT COUNT(*) AS pendingCount
          FROM reviews
-        WHERE workspace_id = ? AND internal_status IN ('unprocessed', 'processing')${scopeSql}`,
+        WHERE workspace_id = ? AND internal_status IN ('unprocessed', 'processing') AND application_id NOT IN (SELECT id FROM applications WHERE status = 'archived')${scopeSql}`,
       [workspaceId, ...scopeParams],
     );
 
@@ -119,7 +119,7 @@ export class AnalyticsService {
               AVG(rating) AS averageRating,
               COALESCE(SUM(CASE WHEN rating <= 2 THEN 1 ELSE 0 END), 0) AS lowRatingCount
          FROM reviews
-        WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at <= ?${scopeSql}
+        WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at <= ? AND application_id NOT IN (SELECT id FROM applications WHERE status = 'archived')${scopeSql}
         GROUP BY bucket
         ORDER BY bucket ASC`,
       params,
@@ -150,7 +150,7 @@ export class AnalyticsService {
     const rows = await this.dataSource.query<Array<Record<string, string>>>(
       `SELECT rating, COUNT(*) AS reviewCount
          FROM reviews
-        WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at <= ?${scopeSql}
+        WHERE workspace_id = ? AND source_created_at >= ? AND source_created_at <= ? AND application_id NOT IN (SELECT id FROM applications WHERE status = 'archived')${scopeSql}
         GROUP BY rating`,
       params,
     );
@@ -240,7 +240,7 @@ export class AnalyticsService {
          LEFT JOIN store_sync_configs c ON c.store_app_id = sa.id
          LEFT JOIN review_tasks t
            ON t.id = (SELECT t2.id FROM review_tasks t2 WHERE t2.store_app_id = sa.id ORDER BY t2.id DESC LIMIT 1)
-        WHERE sa.workspace_id = ?${filterSql}
+        WHERE sa.workspace_id = ? AND a.status != 'archived'${filterSql}
         ORDER BY a.name ASC, sa.store_type ASC`,
       params,
     );

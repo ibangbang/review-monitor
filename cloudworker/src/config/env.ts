@@ -53,6 +53,8 @@ export type AppConfig = {
     syncPageSize: number;
     syncMaxPages: number;
     syncOverlapMinutes: number;
+    /** 早于该天数的历史评论只入库不通知，避免首轮全量采集造成通知风暴 */
+    notifyMaxReviewAgeDays: number;
     schedulerBatchSize: number;
     workerBatchSize: number;
     retryBaseSeconds: number;
@@ -89,6 +91,7 @@ export function loadConfig(): AppConfig {
       syncPageSize: int('SYNC_PAGE_SIZE', 50),
       syncMaxPages: int('SYNC_MAX_PAGES', 20),
       syncOverlapMinutes: int('SYNC_OVERLAP_MINUTES', 30),
+      notifyMaxReviewAgeDays: int('NOTIFY_MAX_REVIEW_AGE_DAYS', 30),
       schedulerBatchSize: int('SCHEDULER_BATCH_SIZE', 50),
       workerBatchSize: int('WORKER_BATCH_SIZE', 5),
       retryBaseSeconds: int('RETRY_BASE_SECONDS', 60),

@@ -1,11 +1,16 @@
-import type { PoolConnection, ResultSetHeader } from 'mysql2/promise';
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { adapterRegistry } from '../adapters/registry';
 import { DecryptedCredential, STORE_LABELS, StoreAppContext, NormalizedReview } from '../adapters/types';
 import { loadConfig } from '../config/env';
 import { execute, query, withTransaction } from '../db/mysql';
 import type { ReviewRow, ReviewTaskRow, StoreAppRow, StoreSyncConfigRow } from '../db/types';
 import { decryptCredential } from '../crypto/credential-crypto';
-import { buildOutboxForReview } from '../notifications/rule-matcher';
+import {
+  buildOutboxForEvent,
+  buildOutboxForReview,
+  buildOutboxForReviewBatch,
+  NewReviewSummary,
+} from '../notifications/rule-matcher';
 import { clampErrorMessage, toWorkerError, WorkerError } from '../utils/errors';
 import { newPublicId, newRequestId } from '../utils/id';
 import { logger } from '../utils/logger';
@@ -18,6 +23,7 @@ export type SyncResult = {
   fetched?: number;
   inserted?: number;
   updated?: number;
+  notified?: number;
   continuationTaskId?: string;
   errorCode?: string;
   errorMessage?: string;
@@ -153,19 +159,23 @@ export class ReviewSyncService {
     context: SyncContext,
     reviews: NormalizedReview[],
     resume: ResumeState,
-  ): Promise<{ inserted: number; updated: number; fetched: number }> {
-    if (!reviews.length) return { inserted: 0, updated: 0, fetched: 0 };
+  ): Promise<{ inserted: number; updated: number; fetched: number; created: NewReviewSummary[] }> {
+    if (!reviews.length) return { inserted: 0, updated: 0, fetched: 0, created: [] };
     const storeApp = context.storeApp;
 
     return withTransaction(async (connection: PoolConnection) => {
       let inserted = 0;
       let updated = 0;
+      const created: NewReviewSummary[] = [];
 
       const externalIds = reviews.map((review) => review.externalReviewId);
       const placeholders = externalIds.map(() => '?').join(',');
+      // 去重键是「商店给的三方评论 ID + 应用 + 市场」，与策略行无关：
+      // 同一条评论无论被哪条策略（甚至历史上重复的策略行）拉回来，都只会落一行。
       const [existingRows] = await connection.query<ReviewRow[]>(
-        `SELECT * FROM reviews WHERE store_app_id = ? AND external_review_id IN (${placeholders})`,
-        [storeApp.id, ...externalIds],
+        `SELECT * FROM reviews
+          WHERE application_id = ? AND store_type = ? AND external_review_id IN (${placeholders})`,
+        [storeApp.application_id, storeApp.store_type, ...externalIds],
       );
       const existing = new Map(existingRows.map((row) => [row.external_review_id, row]));
 
@@ -218,24 +228,15 @@ export class ReviewSyncService {
                 JSON.stringify({ rating: review.rating, title: review.title, externalReviewId: review.externalReviewId }),
               ],
             );
-            await buildOutboxForReview(connection, {
-              review: {
-                id: reviewId,
-                public_id: publicId,
-                workspace_id: storeApp.workspace_id,
-                application_id: storeApp.application_id,
-                rating: review.rating,
-              },
-              reviewPublicId: publicId,
-              eventType: 'review.created',
-              storeLabel: STORE_LABELS[storeApp.store_type as keyof typeof STORE_LABELS] ?? storeApp.store_type,
-              storeType: storeApp.store_type,
-              applicationName: storeApp.application_name ?? storeApp.display_name ?? '应用',
-              storeUrl: storeApp.store_url,
+            // 新评价先攒在内存里，等这个采集任务跑完再按规则聚合成一条通知，
+            // 避免一次批量拉取（尤其是首轮全量）产生通知风暴。
+            created.push({
+              publicId,
+              rating: review.rating,
               title: review.title,
               content: review.content,
               authorName: review.authorName,
-              countryCode: review.countryCode,
+              sourceCreatedAt: review.sourceCreatedAt,
             });
           } else {
             updated += 1;
@@ -252,7 +253,10 @@ export class ReviewSyncService {
           `UPDATE reviews
               SET rating = ?, title = ?, content = ?, author_name = ?, country_code = ?, language_code = ?,
                   app_version = ?, device = ?, os_version = ?, source_created_at = ?, source_updated_at = ?,
-                  developer_reply = ?, developer_reply_at = ?, raw_data = ?, last_synced_at = NOW(6), updated_at = NOW(6)
+                  -- 商店没回传回复时保留本地已写入的回复，避免我们自己回复后被采集覆盖成空
+                  developer_reply = COALESCE(?, developer_reply),
+                  developer_reply_at = COALESCE(?, developer_reply_at),
+                  raw_data = ?, last_synced_at = NOW(6), updated_at = NOW(6)
             WHERE id = ?`,
           [
             review.rating,
@@ -275,7 +279,7 @@ export class ReviewSyncService {
 
         if (updateResult.affectedRows > 0) {
           updated += 1;
-          if (changed) {
+          if (changed && this.isRecent(review.sourceCreatedAt)) {
             await connection.query(
               `INSERT INTO review_events (public_id, workspace_id, review_id, event_type, old_values, new_values, source, created_at)
                VALUES (?, ?, ?, 'updated', ?, ?, 'worker', NOW(6))`,
@@ -312,8 +316,84 @@ export class ReviewSyncService {
         );
       }
 
-      return { inserted, updated, fetched: reviews.length };
+      return { inserted, updated, fetched: reviews.length, created };
     });
+  }
+
+  /** 早于 notifyMaxReviewAgeDays 的历史评论只入库，不触发通知。 */
+  private isRecent(sourceCreatedAt: Date): boolean {
+    const cutoff = Date.now() - this.config.worker.notifyMaxReviewAgeDays * 86_400_000;
+    return new Date(sourceCreatedAt).getTime() >= cutoff;
+  }
+
+  /** 把一次采集任务里新增的评论按规则聚合成一条通知（每个规则/渠道一条）。 */
+  private async enqueueBatchNotifications(
+    task: ReviewTaskRow,
+    context: SyncContext,
+    created: NewReviewSummary[],
+  ): Promise<number> {
+    if (!created.length) return 0;
+    const recent = created.filter((review) => this.isRecent(review.sourceCreatedAt));
+    if (!recent.length) {
+      logger.info('新增评论均为历史数据，跳过通知', { taskId: task.public_id, created: created.length });
+      return 0;
+    }
+    try {
+      return await withTransaction((connection) =>
+        buildOutboxForReviewBatch(connection, {
+          workspaceId: task.workspace_id,
+          applicationId: context.storeApp.application_id,
+          applicationName: context.storeApp.application_name ?? context.storeApp.display_name ?? '应用',
+          storeType: context.storeApp.store_type,
+          storeLabel:
+            STORE_LABELS[context.storeApp.store_type as keyof typeof STORE_LABELS] ?? context.storeApp.store_type,
+          storeUrl: context.storeApp.store_url,
+          dedupeKey: `${task.public_id}:review.created`,
+          reviews: recent,
+        }),
+      );
+    } catch (error) {
+      logger.warn('生成新评价通知失败', {
+        taskId: task.public_id,
+        message: error instanceof Error ? error.message : 'unknown',
+      });
+      return 0;
+    }
+  }
+
+  /** 刷新商店公开页的官方评分（App Store / Google Play / 演示商店）。 */
+  private async refreshAppMeta(context: SyncContext): Promise<void> {
+    const adapter = adapterRegistry.get(context.storeApp.store_type);
+    if (!adapter.fetchAppMeta) return;
+    const countryCode = await this.dominantReviewCountry(context.storeApp.id);
+    const meta = await adapter.fetchAppMeta({
+      storeApp: this.storeAppContext(context.storeApp),
+      credential: context.credential ?? {},
+      countryCode,
+    });
+    if (!meta || (meta.rating === null && meta.ratingCount === null)) return;
+    await execute(
+      `UPDATE store_apps
+          SET official_rating = ?, official_rating_count = ?, official_rating_updated_at = NOW(), updated_at = NOW(6)
+        WHERE id = ?`,
+      [meta.rating, meta.ratingCount, context.storeApp.id],
+    );
+  }
+
+  /**
+   * 官方评分只能按地区查询，而同步策略里不再要求填写国家，因此用已采集评论的国家分布推断。
+   */
+  private async dominantReviewCountry(storeAppId: string): Promise<string | null> {
+    const rows = await query<RowDataPacket & { country_code: string }>(
+      `SELECT country_code
+         FROM reviews
+        WHERE store_app_id = ? AND country_code IS NOT NULL AND country_code <> ''
+        GROUP BY country_code
+        ORDER BY COUNT(*) DESC
+        LIMIT 1`,
+      [storeAppId],
+    );
+    return rows[0]?.country_code ?? null;
   }
 
   private async markSucceeded(
@@ -401,7 +481,8 @@ export class ReviewSyncService {
         [error.code, clampErrorMessage(error.message), context.syncConfig.id],
       );
     }
-    if (AUTH_ERROR_CODES.has(error.code) && context.storeApp.store_connection_id) {
+    const authFailed = AUTH_ERROR_CODES.has(error.code) && Boolean(context.storeApp.store_connection_id);
+    if (authFailed) {
       await execute(
         `UPDATE store_connections
             SET status = 'invalid', last_error_code = ?, last_error_message = ?, last_validated_at = NOW(), updated_at = NOW(6)
@@ -409,7 +490,67 @@ export class ReviewSyncService {
         [error.code, clampErrorMessage(error.message), context.storeApp.store_connection_id],
       );
     }
+    if (status === 'failed') {
+      await this.enqueueFailureNotifications(task, context, error, authFailed);
+    }
     return status;
+  }
+
+  /** 采集最终失败 / 凭据失效时，按通知规则生成 sync.failed、auth.invalid 投递记录。 */
+  private async enqueueFailureNotifications(
+    task: ReviewTaskRow,
+    context: SyncContext,
+    error: WorkerError,
+    authFailed: boolean,
+  ): Promise<void> {
+    const applicationName = context.storeApp.application_name ?? context.storeApp.display_name ?? '应用';
+    const storeLabel = STORE_LABELS[context.storeApp.store_type as keyof typeof STORE_LABELS] ?? context.storeApp.store_type;
+    const occurredAt = new Date().toISOString();
+    try {
+      await withTransaction(async (connection) => {
+        await buildOutboxForEvent(connection, {
+          workspaceId: task.workspace_id,
+          eventType: 'sync.failed',
+          dedupeKey: `${task.public_id}:sync.failed`,
+          applicationId: context.storeApp.application_id,
+          payload: {
+            title: `${applicationName} 采集失败`,
+            message: clampErrorMessage(error.message),
+            url: context.storeApp.store_url,
+            fields: [
+              { label: '应用', value: applicationName },
+              { label: '市场', value: storeLabel },
+              { label: '错误码', value: error.code },
+              { label: '时间', value: occurredAt },
+            ],
+          },
+        });
+        if (authFailed) {
+          await buildOutboxForEvent(connection, {
+            workspaceId: task.workspace_id,
+            eventType: 'auth.invalid',
+            dedupeKey: `${task.public_id}:auth.invalid`,
+            applicationId: context.storeApp.application_id,
+            payload: {
+              title: `${applicationName} 凭据失效`,
+              message: '市场凭据校验失败，采集已暂停，请更新凭据后重试。',
+              url: null,
+              fields: [
+                { label: '应用', value: applicationName },
+                { label: '市场', value: storeLabel },
+                { label: '错误码', value: error.code },
+                { label: '时间', value: occurredAt },
+              ],
+            },
+          });
+        }
+      });
+    } catch (notifyError) {
+      logger.warn('生成失败通知失败', {
+        taskId: task.public_id,
+        message: notifyError instanceof Error ? notifyError.message : 'unknown',
+      });
+    }
   }
 
   private async createContinuation(
@@ -442,6 +583,7 @@ export class ReviewSyncService {
 
     const startedAt = Date.now();
     const totals = { fetched: 0, inserted: 0, updated: 0 };
+    const created: NewReviewSummary[] = [];
     let context: SyncContext | null = null;
     await this.startAttempt(task, requestId);
 
@@ -463,6 +605,10 @@ export class ReviewSyncService {
         if (pages >= this.config.worker.syncMaxPages || Date.now() - startedAt > this.config.worker.timeBudgetMs) {
           const continuationResume: ResumeState = { pageToken, since: since ? since.toISOString() : null };
           const continuationTaskId = await this.createContinuation(task, context, continuationResume);
+          const notified = await this.enqueueBatchNotifications(task, context, created);
+          await this.refreshAppMeta(context).catch((error: unknown) => {
+            logger.warn('刷新官方评分失败', { taskId, message: error instanceof Error ? error.message : 'unknown' });
+          });
           await this.markSucceeded(task, context, totals, startedAt);
           logger.info('任务达到单次执行上限，已创建续跑任务', { taskId, continuationTaskId, pages });
           return {
@@ -470,6 +616,7 @@ export class ReviewSyncService {
             taskId,
             status: 'succeeded',
             ...totals,
+            notified,
             continuationTaskId,
           };
         }
@@ -487,15 +634,20 @@ export class ReviewSyncService {
         totals.fetched += pageResult.fetched;
         totals.inserted += pageResult.inserted;
         totals.updated += pageResult.updated;
+        created.push(...pageResult.created);
 
         pageToken = page.pageToken ?? null;
         hasMore = page.hasMore && Boolean(pageToken);
         pages += 1;
       }
 
+      const notified = await this.enqueueBatchNotifications(task, context, created);
+      await this.refreshAppMeta(context).catch((error: unknown) => {
+        logger.warn('刷新官方评分失败', { taskId, message: error instanceof Error ? error.message : 'unknown' });
+      });
       await this.markSucceeded(task, context, totals, startedAt);
-      logger.info('评价同步完成', { taskId, pages, ...totals });
-      return { claimed: true, taskId, status: 'succeeded', ...totals };
+      logger.info('评价同步完成', { taskId, pages, ...totals, notified });
+      return { claimed: true, taskId, status: 'succeeded', ...totals, notified };
     } catch (error) {
       const workerError = toWorkerError(error, 'SYNC_FAILED');
       const status = context

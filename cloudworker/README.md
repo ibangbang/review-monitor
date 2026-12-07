@@ -37,9 +37,10 @@ pnpm test
 pnpm e2e               # 注册账号→创建应用→绑定 mock 商店→同步 24 条评价→低星通知送达本地 sink
 
 pnpm scheduler         # 跑一次完整调度（分发默认在进程内联执行）
+pnpm worker            # 本地常驻循环：每 30 秒跑一次调度，等价线上 FC 定时触发器
 pnpm sync 5            # 批量消费到期任务
 pnpm notify 20         # 批量消费待发送通知
-pnpm review-worker <taskId>
+pnpm review-worker <taskId>    # 执行单个任务（本地调试）
 pnpm notification-worker <outboxId>
 pnpm dev serve 7070    # 本地内部 HTTP 入口（HMAC 校验 x-internal-timestamp/x-internal-signature）
 ```

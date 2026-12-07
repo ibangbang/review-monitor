@@ -115,6 +115,12 @@ export class NotificationsController {
     await this.notifications.removeRule(workspace.id, id);
   }
 
+  @Delete('notification-history')
+  @WorkspaceRoles('owner', 'admin')
+  async clearHistory(@CurrentWorkspace() workspace: WorkspaceContext) {
+    return this.notifications.clearHistory(workspace.id);
+  }
+
   @Get('notification-history')
   async history(
     @CurrentWorkspace() workspace: WorkspaceContext,

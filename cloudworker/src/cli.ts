@@ -16,6 +16,7 @@ type Mode =
   | 'notify'
   | 'recover'
   | 'serve'
+  | 'watch'
   | 'stats';
 
 const USAGE = `用法: ts-node src/cli.ts <mode> [参数]
@@ -26,6 +27,7 @@ const USAGE = `用法: ts-node src/cli.ts <mode> [参数]
   notify [limit]                批量消费到期 pending 通知
   recover                       仅回收过期租约
   serve [port]                  启动本地内部 HTTP 入口（HMAC 签名校验）
+  watch [intervalSeconds]       本地常驻循环：每 N 秒跑一次调度并内联执行任务（默认 30 秒）
   stats                         输出队列状态`;
 
 function writeJson(res: ServerResponse, status: number, body: unknown): void {
@@ -153,6 +155,34 @@ async function main(): Promise<void> {
         await startServer(Number(arg ?? process.env.WORKER_HTTP_PORT ?? 7070));
         return;
       }
+      case 'watch': {
+        // 线上由火山引擎 FC 每 1 分钟触发 scheduler；本地没有定时器，用这个循环模拟
+        const intervalMs = Math.max(5, Number(arg ?? 30)) * 1000;
+        let stopping = false;
+        const shutdown = () => {
+          stopping = true;
+          void closePool().finally(() => process.exit(0));
+        };
+        process.on('SIGINT', shutdown);
+        process.on('SIGTERM', shutdown);
+        logger.info('本地工作循环已启动', { intervalSeconds: intervalMs / 1000 });
+        while (!stopping) {
+          try {
+            const summary = await schedulerService.run();
+            logger.info('调度周期完成', {
+              createdTasks: summary.createdTasks,
+              dispatchedTasks: summary.dispatchedTasks,
+              dispatchedNotifications: summary.dispatchedNotifications,
+              recoveredTasks: summary.recoveredTasks,
+            });
+          } catch (error) {
+            logger.error('调度周期失败', { message: (error as Error).message });
+          }
+          if (stopping) break;
+          await new Promise((resolve) => setTimeout(resolve, intervalMs));
+        }
+        return;
+      }
       case 'stats': {
         const [tasks] = await query<RowDataPacket & { status?: string; count?: number; enabled?: number; nextDueAt?: Date | null }>(
           `SELECT status, COUNT(*) AS count FROM review_tasks GROUP BY status`,
@@ -171,7 +201,7 @@ async function main(): Promise<void> {
         process.exit(1);
     }
   } finally {
-    if (mode !== 'serve') await closePool();
+    if (mode !== 'serve' && mode !== 'watch') await closePool();
   }
 }
 

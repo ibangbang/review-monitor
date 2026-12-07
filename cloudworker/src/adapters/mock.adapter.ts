@@ -1,4 +1,6 @@
 import {
+  AppMetaInput,
+  AppMetaResult,
   DecryptedCredential,
   FetchReviewsInput,
   FetchReviewsResult,
@@ -54,6 +56,15 @@ export class MockStoreAdapter implements StoreReviewAdapter {
 
   async validateConnection(_credentials: DecryptedCredential): Promise<ValidationResult> {
     return { valid: true, metadata: { mode: 'mock' } };
+  }
+
+  async fetchAppMeta(input: AppMetaInput): Promise<AppMetaResult | null> {
+    const seed = hash(`${input.storeApp.storeType}:${input.storeApp.externalAppId}:meta`);
+    return {
+      rating: Number((3.9 + (seed % 11) / 10).toFixed(2)),
+      ratingCount: 1200 + (seed % 84000),
+      source: 'mock',
+    };
   }
 
   async fetchReviews(input: FetchReviewsInput): Promise<FetchReviewsResult> {

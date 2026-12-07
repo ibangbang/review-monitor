@@ -18,9 +18,12 @@ import type { WorkspaceContext } from '../../common/types/request.types';
 import {
   ApplicationQueryDto,
   CreateApplicationDto,
+  CreateApplicationStoreDto,
   CreateStoreAppDto,
+  StoreAppListQueryDto,
   StoreAppQueryDto,
   UpdateApplicationDto,
+  UpdateApplicationStoreDto,
   UpdateStoreAppDto,
 } from './applications.dto';
 import { ApplicationsService } from './applications.service';
@@ -65,6 +68,16 @@ export class ApplicationsController {
     return this.applications.update(workspace.id, id, dto);
   }
 
+  @Delete('applications/:id/permanent')
+  @WorkspaceRoles('owner', 'admin')
+  @HttpCode(204)
+  async purge(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ) {
+    await this.applications.purge(workspace.id, id);
+  }
+
   @Delete('applications/:id')
   @WorkspaceRoles('owner', 'admin')
   @HttpCode(204)
@@ -75,6 +88,44 @@ export class ApplicationsController {
     await this.applications.archive(workspace.id, id);
   }
 
+  @Get('applications/:id/stores')
+  async listStores(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ) {
+    return this.applications.listApplicationStores(workspace.id, id);
+  }
+
+  @Post('applications/:id/stores')
+  @WorkspaceRoles('owner', 'admin')
+  async addStore(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+    @Body() dto: CreateApplicationStoreDto,
+  ) {
+    return this.applications.addApplicationStore(workspace.id, id, dto);
+  }
+
+  @Patch('application-stores/:id')
+  @WorkspaceRoles('owner', 'admin')
+  async updateStore(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+    @Body() dto: UpdateApplicationStoreDto,
+  ) {
+    return this.applications.updateApplicationStore(workspace.id, id, dto);
+  }
+
+  @Delete('application-stores/:id')
+  @WorkspaceRoles('owner', 'admin')
+  @HttpCode(204)
+  async removeStore(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ) {
+    await this.applications.removeApplicationStore(workspace.id, id);
+  }
+
   @Get('applications/:id/store-apps')
   async listStoreApps(
     @CurrentWorkspace() workspace: WorkspaceContext,
@@ -82,6 +133,23 @@ export class ApplicationsController {
     @Query() query: StoreAppQueryDto,
   ) {
     return this.applications.listStoreApps(workspace.id, id, query);
+  }
+
+  @Get('store-apps')
+  async listAllStoreApps(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Query() query: StoreAppListQueryDto,
+  ) {
+    return this.applications.listAllStoreApps(workspace.id, query);
+  }
+
+  @Post('store-apps/:id/sync')
+  @WorkspaceRoles('owner', 'admin')
+  async triggerSync(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @Param('id') id: string,
+  ) {
+    return this.applications.triggerSync(workspace.id, id);
   }
 
   @Post('applications/:id/store-apps')

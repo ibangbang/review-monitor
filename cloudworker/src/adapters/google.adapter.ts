@@ -1,5 +1,7 @@
 import jwt from 'jsonwebtoken';
 import {
+  AppMetaInput,
+  AppMetaResult,
   DecryptedCredential,
   FetchReviewsInput,
   FetchReviewsResult,
@@ -37,6 +39,16 @@ type GoogleResponse = {
   reviews?: GoogleReview[];
   tokenPagination?: { nextPageToken?: string };
 };
+
+function parseCompactCount(raw: string): number | null {
+  const text = raw.replace(/[\s,]/g, '');
+  const match = text.match(/^([0-9]+(?:\.[0-9]+)?)([KMB])?$/i);
+  if (!match) return null;
+  const value = Number.parseFloat(match[1]);
+  const unit = (match[2] ?? '').toUpperCase();
+  const multiplier = unit === 'K' ? 1_000 : unit === 'M' ? 1_000_000 : unit === 'B' ? 1_000_000_000 : 1;
+  return Math.round(value * multiplier);
+}
 
 export class GoogleStoreAdapter implements StoreReviewAdapter {
   readonly storeType: StoreType = 'google';
@@ -93,6 +105,45 @@ export class GoogleStoreAdapter implements StoreReviewAdapter {
       return { valid: true };
     } catch (error) {
       return { valid: false, code: 'STORE_AUTH_FAILED', message: (error as Error).message };
+    }
+  }
+
+  /**
+   * Play Developer API 不提供聚合评分，只能读商店公开页上的结构化数据。
+   * 页面里同时存在 JSON-LD（aggregateRating）和 aria-label 两种形式，按优先级取。
+   */
+  async fetchAppMeta(input: AppMetaInput): Promise<AppMetaResult | null> {
+    const { storeApp } = input;
+    const locale = (input.countryCode || storeApp.countryCode || 'US').toUpperCase();
+    const url = `https://play.google.com/store/apps/details?id=${encodeURIComponent(
+      storeApp.externalAppId,
+    )}&hl=en&gl=${locale}`;
+    try {
+      const response = await fetchWithTimeout(
+        url,
+        {
+          headers: {
+            'user-agent':
+              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+            'accept-language': 'en-US,en;q=0.9',
+          },
+        },
+        15000,
+      );
+      if (!response.ok) return null;
+      const html = await response.text();
+      const ratingMatch =
+        html.match(/"ratingValue"\s*:\s*"?([0-9.]+)/) ??
+        html.match(/aria-label="Rated ([0-9.]+) stars out of five stars"/);
+      const countMatch =
+        html.match(/"ratingCount"\s*:\s*"?([0-9]+)/) ??
+        html.match(/>\s*([0-9][0-9.,]*\s*[KMB]?)\s+(?:reviews|ratings)\s*</i);
+      const rating = ratingMatch ? Number(Number.parseFloat(ratingMatch[1]).toFixed(2)) : null;
+      const ratingCount = countMatch ? parseCompactCount(countMatch[1]) : null;
+      if (rating === null && ratingCount === null) return null;
+      return { rating, ratingCount, source: 'play-store-page' };
+    } catch {
+      return null;
     }
   }
 

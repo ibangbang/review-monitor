@@ -16,8 +16,7 @@ import type { AdminContext } from '../../common/types/request.types';
 import {
   AdminApplicationQueryDto,
   AdminAuditLogQueryDto,
-  AdminNotificationQueryDto,
-  AdminReviewQueryDto,
+  AdminRangeQueryDto,
   AdminTaskQueryDto,
   AdminUserQueryDto,
   AdminWorkspaceQueryDto,
@@ -58,11 +57,6 @@ export class AdminController {
     return this.admin.listApplications(query);
   }
 
-  @Get('reviews')
-  listReviews(@Query() query: AdminReviewQueryDto) {
-    return this.admin.listReviews(query);
-  }
-
   @Get('review-tasks')
   listTasks(@Query() query: AdminTaskQueryDto) {
     return this.admin.listTasks(query);
@@ -83,14 +77,19 @@ export class AdminController {
     return this.admin.retryTask(id, auditMeta(admin, request));
   }
 
-  @Get('integrations')
-  integrations() {
-    return this.admin.integrations();
+  @Get('content-stats')
+  contentStats(@Query() query: AdminRangeQueryDto) {
+    return this.admin.contentStats(query);
   }
 
-  @Get('notifications')
-  listNotifications(@Query() query: AdminNotificationQueryDto) {
-    return this.admin.listNotifications(query);
+  @Get('sync-health')
+  syncHealth() {
+    return this.admin.syncHealth();
+  }
+
+  @Get('notification-stats')
+  notificationStats(@Query() query: AdminRangeQueryDto) {
+    return this.admin.notificationStats(query);
   }
 
   @Post('notifications/:id/retry')

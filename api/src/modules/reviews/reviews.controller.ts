@@ -12,7 +12,7 @@ import {
 import { CurrentUser, CurrentWorkspace } from '../../common/decorators/current.decorators';
 import { WorkspaceGuard } from '../../common/guards/workspace.guard';
 import type { AuthUser, WorkspaceContext } from '../../common/types/request.types';
-import { CreateReviewNoteDto, ReviewQueryDto, UpdateReviewStatusDto } from './reviews.dto';
+import { CreateReviewNoteDto, ReplyReviewDto, ReviewQueryDto, UpdateReviewStatusDto } from './reviews.dto';
 import { ReviewsService } from './reviews.service';
 
 @Controller('reviews')
@@ -23,6 +23,12 @@ export class ReviewsController {
   @Get()
   async list(@CurrentWorkspace() workspace: WorkspaceContext, @Query() query: ReviewQueryDto) {
     return this.reviews.list(workspace.id, query);
+  }
+
+  /** 筛选用的国家列表（来自已采集评论，不受策略/国家限制影响拉取） */
+  @Get('countries')
+  async countries(@CurrentWorkspace() workspace: WorkspaceContext) {
+    return this.reviews.countries(workspace.id);
   }
 
   @Get(':id')
@@ -38,6 +44,17 @@ export class ReviewsController {
     @Body() dto: UpdateReviewStatusDto,
   ) {
     return this.reviews.updateStatus(workspace.id, id, dto, user.id);
+  }
+
+  @Post(':id/reply')
+  @HttpCode(200)
+  async reply(
+    @CurrentWorkspace() workspace: WorkspaceContext,
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: ReplyReviewDto,
+  ) {
+    return this.reviews.reply(workspace.id, id, dto.body.trim(), user.id);
   }
 
   @Get(':id/events')

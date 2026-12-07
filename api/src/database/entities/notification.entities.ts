@@ -7,7 +7,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
-export type ChannelType = 'telegram' | 'webhook';
+export type ChannelType = 'telegram' | 'webhook' | 'feishu';
 export type OutboxStatus = 'pending' | 'running' | 'sent' | 'failed' | 'cancelled';
 export type NotificationEventType = 'review.created' | 'review.updated' | 'sync.failed' | 'auth.invalid';
 

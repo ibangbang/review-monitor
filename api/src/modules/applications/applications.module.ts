@@ -3,6 +3,7 @@ import { CommonModule } from '../../common/common.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   Application,
+  ApplicationStore,
   Review,
   StoreApp,
   StoreConnection,
@@ -15,6 +16,7 @@ import { ApplicationsService } from './applications.service';
   imports: [CommonModule, 
     TypeOrmModule.forFeature([
       Application,
+      ApplicationStore,
       StoreApp,
       StoreConnection,
       StoreSyncConfig,

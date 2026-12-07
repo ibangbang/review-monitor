@@ -35,6 +35,11 @@ export class StoreConnectionsController {
     return this.connections.list(workspace.id, query);
   }
 
+  @Get(':id')
+  async detail(@CurrentWorkspace() workspace: WorkspaceContext, @Param('id') id: string) {
+    return this.connections.detail(workspace.id, id);
+  }
+
   @Post()
   @WorkspaceRoles('owner', 'admin')
   async create(
