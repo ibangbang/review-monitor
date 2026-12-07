@@ -18,7 +18,7 @@ export function ForgotPasswordPage() {
         <p>
           当前版本不发送重置邮件，避免在未接入邮件服务时给出不可用的入口。若你需要重置密码，请联系工作区所有者或平台管理员处理。
         </p>
-        <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
+        <div className=" border bg-muted/40 px-3 py-2 text-xs">
           后续版本将提供邮箱验证码重置与登录设备管理。
         </div>
         <Link to="/login" className={cn(buttonVariants({ variant: 'outline' }), 'w-full')}>

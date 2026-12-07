@@ -8,5 +8,5 @@ export const SHOW_TEST_ACCOUNTS =
 export const TEST_ACCOUNT = {
   email: 'demo-ui@reviewmonitor.local',
   password: 'demo12345',
-  hint: '演示工作区 · 含 2 个应用、48 条示例评价',
+  hint: '演示工作区 · 含 2 个应用、48 条示例评论',
 };

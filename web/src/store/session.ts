@@ -6,6 +6,9 @@ type SessionState = {
   user: PublicUser | null;
   workspaces: WorkspaceSummary[];
   activeWorkspaceId: string | null;
+  /** 会话因 401 失效被清理；登录页据此不要自动跳回工作区 */
+  expired: boolean;
+  markExpired: () => void;
   setSession: (user: PublicUser, workspaces: WorkspaceSummary[]) => void;
   setUser: (user: PublicUser) => void;
   setWorkspaces: (workspaces: WorkspaceSummary[]) => void;
@@ -19,6 +22,8 @@ export const useSession = create<SessionState>()(
       user: null,
       workspaces: [],
       activeWorkspaceId: null,
+      expired: false,
+      markExpired: () => set({ expired: true }),
       setSession: (user, workspaces) => {
         const current = get().activeWorkspaceId;
         const stillValid = workspaces.some((item) => item.publicId === current);
@@ -26,6 +31,7 @@ export const useSession = create<SessionState>()(
           user,
           workspaces,
           activeWorkspaceId: stillValid && current ? current : (workspaces[0]?.publicId ?? null),
+          expired: false,
         });
       },
       setUser: (user) => set({ user }),
@@ -38,7 +44,7 @@ export const useSession = create<SessionState>()(
         });
       },
       setActiveWorkspace: (workspaceId) => set({ activeWorkspaceId: workspaceId }),
-      clear: () => set({ user: null, workspaces: [], activeWorkspaceId: null }),
+      clear: () => set({ user: null, workspaces: [], activeWorkspaceId: null, expired: false }),
     }),
     { name: 'reviewmonitor-session', partialize: (state) => ({ activeWorkspaceId: state.activeWorkspaceId }) },
   ),

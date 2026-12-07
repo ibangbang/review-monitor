@@ -11,9 +11,11 @@ import { ConnectionStatusBadge } from '@/components/common/status';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
 import { Label, FieldError } from '@/components/ui/label';
-import { Dialog } from '@/components/ui/dialog';
+import { SegmentedGroup, SegmentedItem } from '@/components/ui/segmented';
+import { Dialog, DialogFooter } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/toast';
-import { formatRelative } from '@/lib/utils';
+import { cn, formatRelative } from '@/lib/utils';
+import { CREDENTIAL_FIELDS } from '@/lib/store-credentials';
 
 const STORE_HINTS: Record<string, string> = {
   apple: 'App Store Connect API Key（Issuer ID / Key ID / .p8 私钥）',
@@ -22,11 +24,18 @@ const STORE_HINTS: Record<string, string> = {
   mock: '本地模拟数据，用于体验完整采集流程',
 };
 
+const STORE_MARKS: Record<string, { mark: string; tone: string }> = {
+  apple: { mark: 'A', tone: 'bg-stone-900 text-white' },
+  google: { mark: 'G', tone: 'bg-blue-600 text-white' },
+  huawei: { mark: 'H', tone: 'bg-red-600 text-white' },
+  mock: { mark: '演', tone: 'bg-muted text-muted-foreground' },
+};
+
 const STORE_DOCS: Record<string, string> = {
   apple: '需要 App Store Connect → 用户和访问 → 集成 → App Store Connect API 生成的密钥。',
-  google: '需要 Google Cloud 服务账号并在 Play Console 授予「查看应用信息」与「查看财务数据」以外的评价读取权限。',
+  google: '需要 Google Cloud 服务账号并在 Play Console 授予「查看应用信息」与「查看财务数据」以外的评论读取权限。',
   huawei: '需要 AGC 项目中的 OAuth 2.0 客户端凭据，账号需具备应用信息读取权限。',
-  mock: '演示商店在服务端生成确定性模拟评价，不发起任何外部请求。',
+  mock: '演示商店在服务端生成确定性模拟评论，不发起任何外部请求。',
 };
 
 export function StoresPage() {
@@ -47,25 +56,26 @@ export function StoresPage() {
   return (
     <div>
       <PageHeader
-        title="市场连接"
+        title="商店"
         description="保存各市场的官方 API 凭据。凭据加密存储，仅在采集时解密使用。"
         meta="仅使用官方接口；不支持的小米 / OPPO / vivo 暂未开放"
         actions={
           canManage ? (
             <Button
+              size="sm"
               onClick={() => {
                 setPreset('apple');
                 setCreateOpen(true);
               }}
             >
-              <Plus className="h-4 w-4" /> 添加凭据
+              <Plus /> 添加凭据
             </Button>
           ) : null
         }
       />
 
       {listQuery.isError ? (
-        <ErrorBlock message="市场连接加载失败" onRetry={() => listQuery.refetch()} />
+        <ErrorBlock message="商店加载失败" onRetry={() => listQuery.refetch()} />
       ) : listQuery.isLoading ? (
         <LoadingBlock rows={3} />
       ) : (
@@ -73,35 +83,45 @@ export function StoresPage() {
           {SUPPORTED_STORES.map((storeType) => {
             const items = grouped(storeType);
             return (
-              <SectionCard
-                key={storeType}
-                title={STORE_LABELS[storeType] ?? storeType}
-                description={STORE_HINTS[storeType]}
-                action={
-                  canManage ? (
+              <div key={storeType} className="flex flex-col rounded-xl border bg-card p-5 shadow-card">
+                <div className="flex items-start gap-3">
+                  <span
+                    className={cn(
+                      'flex size-8 shrink-0 items-center justify-center rounded-md text-[13px] font-semibold',
+                      STORE_MARKS[storeType]?.tone,
+                    )}
+                  >
+                    {STORE_MARKS[storeType]?.mark ?? '?'}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-[14px] font-semibold tracking-[-0.01em]">{STORE_LABELS[storeType] ?? storeType}</h3>
+                    <p className="mt-0.5 text-[11.5px] leading-5 text-muted-foreground">{STORE_HINTS[storeType]}</p>
+                  </div>
+                  {canManage ? (
                     <Button
                       variant="ghost"
-                      size="sm"
+                      size="xs"
+                      className="shrink-0 text-muted-foreground hover:text-foreground"
                       onClick={() => {
                         setPreset(storeType);
                         setCreateOpen(true);
                       }}
                     >
-                      <Plus className="h-3.5 w-3.5" /> 添加
+                      <Plus className="size-3.5" /> 添加
                     </Button>
-                  ) : null
-                }
-              >
+                  ) : null}
+                </div>
+                <div className="mt-4 flex-1">
                 {items.length ? (
                   <ul className="space-y-2">
                     {items.map((item) => (
                       <li key={item.id}>
                         <Link
                           to={`/app/stores/${item.id}`}
-                          className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/40"
+                          className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2.5 transition-colors hover:border-foreground/15 hover:bg-muted/40"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">{item.name}</p>
+                            <p className="truncate text-[13px] font-medium">{item.name}</p>
                             <p className="text-[11px] text-muted-foreground">
                               {item.storeAppCount} 个绑定
                               {item.lastValidatedAt ? ` · 校验于 ${formatRelative(item.lastValidatedAt)}` : ' · 未校验'}
@@ -113,27 +133,45 @@ export function StoresPage() {
                     ))}
                   </ul>
                 ) : (
-                  <div className="flex items-center gap-2 rounded-lg border border-dashed px-3 py-4 text-xs text-muted-foreground">
-                    <PlugZap className="h-4 w-4" /> 尚未配置凭据
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-border px-3 py-2.5">
+                    <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+                      <PlugZap className="size-3.5 text-muted-foreground/70" />
+                      尚未配置凭据
+                    </span>
+                    {canManage ? (
+                      <button
+                        type="button"
+                        className="text-[11.5px] font-medium text-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+                        onClick={() => {
+                          setPreset(storeType);
+                          setCreateOpen(true);
+                        }}
+                      >
+                        配置
+                      </button>
+                    ) : null}
                   </div>
                 )}
-                <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">{STORE_DOCS[storeType]}</p>
-              </SectionCard>
+                <p className="mt-3 border-t border-border/60 pt-3 text-[11px] leading-relaxed text-muted-foreground">
+                  {STORE_DOCS[storeType]}
+                </p>
+                </div>
+              </div>
             );
           })}
         </div>
       )}
 
       <SectionCard title="凭据安全" className="mt-5">
-        <ul className="space-y-1.5 text-xs text-muted-foreground">
+        <ul className="space-y-1.5 text-[12px] text-muted-foreground">
           <li className="flex items-start gap-2">
-            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 text-emerald-600" /> 凭据使用 AES-256-GCM 加密存储，接口只返回掩码预览。
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> 凭据使用 AES-256-GCM 加密存储，接口只返回掩码预览。
           </li>
           <li className="flex items-start gap-2">
-            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 text-emerald-600" /> 采集工作进程仅通过任务 ID 获取凭据，凭据不会出现在任务负载或日志中。
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> 采集工作进程仅通过任务 ID 获取凭据，凭据不会出现在任务负载或日志中。
           </li>
           <li className="flex items-start gap-2">
-            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 text-emerald-600" /> 校验失败时连接会被标记为「异常」，相关采集暂停直到重新校验成功。
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> 校验失败时连接会被标记为「异常」，相关采集暂停直到重新校验成功。
           </li>
         </ul>
       </SectionCard>
@@ -211,25 +249,23 @@ function CreateConnectionDialog({
     <Dialog open={open} onClose={onClose} title="添加市场凭据" description="凭据只用于调用官方接口，保存后将以密文形式存储。">
       <div className="space-y-4">
         <div>
-          <Label htmlFor="conn-store">市场</Label>
-          <div className="flex flex-wrap gap-2">
+          <Label>市场</Label>
+          <SegmentedGroup className="w-full">
             {SUPPORTED_STORES.map((store) => (
-              <button
+              <SegmentedItem
                 key={store}
-                type="button"
+                active={storeType === store}
+                className="flex-1"
                 onClick={() => {
                   setStoreType(store);
                   setFields({});
                   setError(null);
                 }}
-                className={`rounded-md border px-3 py-1.5 text-xs transition-colors ${
-                  storeType === store ? 'border-primary bg-primary/5 text-primary' : 'text-muted-foreground hover:bg-muted'
-                }`}
               >
                 {STORE_LABELS[store] ?? store}
-              </button>
+              </SegmentedItem>
             ))}
-          </div>
+          </SegmentedGroup>
         </div>
 
         <div>
@@ -243,8 +279,8 @@ function CreateConnectionDialog({
         </div>
 
         {storeType === 'mock' ? (
-          <p className="rounded-md bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
-            演示商店无需填写凭据，保存后即可绑定并采集模拟评价。
+          <p className="rounded-md border border-dashed border-border/80 bg-muted/40 px-3 py-2 text-[11.5px] leading-4 text-muted-foreground">
+            演示商店无需填写凭据，保存后即可绑定并采集模拟评论。
           </p>
         ) : (
           CREDENTIAL_FIELDS[storeType].map((field) => (
@@ -277,48 +313,16 @@ function CreateConnectionDialog({
           保存后可连接详情页执行「验证连接」，校验通过才会开始采集。
         </p>
 
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onClose}>
+        <DialogFooter>
+          <Button size="sm" variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button loading={mutation.isPending} onClick={submit}>
+          <Button size="sm" loading={mutation.isPending} onClick={submit}>
             保存凭据
           </Button>
-        </div>
+        </DialogFooter>
       </div>
     </Dialog>
   );
 }
 
-type CredentialField = { key: string; label: string; hint?: string; placeholder?: string; multiline?: boolean };
-
-const CREDENTIAL_FIELDS: Record<Exclude<StoreType, 'mock'>, CredentialField[]> = {
-  apple: [
-    { key: 'issuerId', label: 'Issuer ID', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' },
-    { key: 'keyId', label: 'Key ID', placeholder: 'ABC123DEFG' },
-    {
-      key: 'privateKey',
-      label: '私钥（.p8 内容）',
-      hint: '包含 BEGIN PRIVATE KEY 行',
-      placeholder: '-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----',
-      multiline: true,
-    },
-  ],
-  google: [
-    { key: 'clientEmail', label: 'client_email', placeholder: 'xxx@xxx.iam.gserviceaccount.com' },
-    {
-      key: 'privateKey',
-      label: 'private_key',
-      hint: '服务账号 JSON 中的 private_key',
-      placeholder: '-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----',
-      multiline: true,
-    },
-  ],
-  huawei: [
-    { key: 'clientId', label: 'Client ID', placeholder: '100000000' },
-    { key: 'clientSecret', label: 'Client Secret', placeholder: '••••••••', multiline: false },
-  ],
-  xiaomi: [],
-  oppo: [],
-  vivo: [],
-} as Record<Exclude<StoreType, 'mock'>, CredentialField[]>;

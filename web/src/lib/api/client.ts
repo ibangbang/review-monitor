@@ -95,10 +95,14 @@ export async function requestList<T>(
   path: string,
   options: RequestOptions & { page?: number; pageSize?: number } = {},
 ): Promise<ListResult<T>> {
-  const { page, pageSize, query, ...rest } = options;
+  const { page, pageSize, query, method, body, workspaceId, ...rest } = options;
+  // 其余平铺字段（applicationId / status / keyword / sort…）都是查询参数，必须落到 query 上，
+  // 否则筛选条件根本不会发到服务端（曾经导致评论列表「选了应用还是全部数据」）。
   const response = await request<T[]>(path, {
-    ...rest,
-    query: { ...query, page, pageSize },
+    method,
+    body,
+    workspaceId,
+    query: { ...(rest as Record<string, string | number | boolean | null | undefined>), ...query, page, pageSize },
   });
   const data = Array.isArray(response.data) ? response.data : [];
   return {

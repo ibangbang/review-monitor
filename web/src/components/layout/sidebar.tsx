@@ -1,83 +1,119 @@
-import { NavLink } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
+  Users,
   MessageSquare,
   Boxes,
   Store,
   BellRing,
   BarChart3,
   Settings,
-  X,
+  KeyRound,
+  HelpCircle,
+  RefreshCw,
+  type LucideIcon,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from '@/components/ui/sidebar';
 import { WorkspaceSwitcher } from './workspace-switcher';
 
-const NAV = [
-  { to: '/app/overview', label: '概览', icon: LayoutDashboard },
-  { to: '/app/reviews', label: '评价', icon: MessageSquare },
-  { to: '/app/applications', label: '应用', icon: Boxes },
-  { to: '/app/stores', label: '市场连接', icon: Store },
-  { to: '/app/notifications', label: '通知', icon: BellRing },
-  { to: '/app/analytics', label: '分析', icon: BarChart3 },
+export type NavItem = { to: string; label: string; icon: LucideIcon };
+
+const SETTINGS: NavItem[] = [
+  { to: '/app/settings/profile', label: '个人资料', icon: Settings },
+  { to: '/app/settings/workspace', label: '工作区', icon: Users },
+  { to: '/app/settings/security', label: '安全设置', icon: KeyRound },
+  { to: '/app/help', label: '使用帮助', icon: HelpCircle },
 ];
 
-export function Sidebar({ onClose }: { onClose?: () => void }) {
+export const NAV: NavItem[] = [
+  { to: '/app/overview', label: '概览', icon: LayoutDashboard },
+  { to: '/app/analytics', label: '分析', icon: BarChart3 },
+  { to: '/app/reviews', label: '评论', icon: MessageSquare },
+  { to: '/app/applications', label: '应用', icon: Boxes },
+  { to: '/app/stores', label: '商店', icon: Store },
+  { to: '/app/sync', label: '同步策略', icon: RefreshCw },
+  { to: '/app/notifications', label: '通知', icon: BellRing },
+];
+
+export function AppSidebar() {
+  const { pathname } = useLocation();
+
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col border-r bg-slate-50/60">
-      <div className="flex items-center justify-between gap-2 px-3 py-3">
-        <div className="flex items-center gap-2 px-1">
-          <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground">
-            R
-          </span>
-          <span className="text-sm font-semibold tracking-tight">ReviewMonitor</span>
-        </div>
-        {onClose ? (
-          <button onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted lg:hidden" aria-label="关闭导航">
-            <X className="h-4 w-4" />
-          </button>
-        ) : null}
-      </div>
-
-      <div className="px-3 pb-3">
-        <WorkspaceSwitcher />
-      </div>
-
-      <nav className="flex-1 space-y-0.5 px-2">
-        {NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            onClick={onClose}
-            className={({ isActive }) =>
-              cn(
-                'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors',
-                isActive
-                  ? 'bg-white font-medium text-foreground shadow-subtle ring-1 ring-border'
-                  : 'text-muted-foreground hover:bg-white/70 hover:text-foreground',
-              )
-            }
-          >
-            <item.icon className="h-4 w-4" />
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
-
-      <div className="border-t p-2">
-        <NavLink
-          to="/app/settings/profile"
-          onClick={onClose}
-          className={({ isActive }) =>
-            cn(
-              'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors',
-              isActive ? 'bg-white font-medium text-foreground shadow-subtle ring-1 ring-border' : 'text-muted-foreground hover:bg-white/70 hover:text-foreground',
-            )
-          }
+    <Sidebar collapsible="icon" variant="sidebar">
+      <SidebarHeader className="gap-1 px-2 pb-1 pt-2.5">
+        <Link
+          to="/app/overview"
+          className="flex items-center gap-2 rounded-md px-1.5 py-1.5 transition-colors hover:bg-sidebar-accent group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
         >
-          <Settings className="h-4 w-4" />
-          设置
-        </NavLink>
-      </div>
-    </aside>
+          <img
+            src="/logo-mark.png"
+            alt="ReviewMonitor"
+            width={28}
+            height={28}
+            className="size-7 shrink-0 rounded-[7px]"
+          />
+          <span className="truncate text-[13px] font-semibold tracking-[-0.01em] group-data-[collapsible=icon]:hidden">
+            ReviewMonitor
+          </span>
+        </Link>
+        <WorkspaceSwitcher />
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>工作台</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {NAV.map((item) => {
+                const isActive = pathname === item.to || pathname.startsWith(`${item.to}/`);
+                return (
+                  <SidebarMenuItem key={item.to}>
+                    <SidebarMenuButton asChild isActive={isActive} tooltip={item.label}>
+                      <Link to={item.to}>
+                        <item.icon />
+                        <span>{item.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup className="mt-auto">
+          <SidebarGroupLabel>设置</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {SETTINGS.map((item) => (
+                <SidebarMenuItem key={item.to}>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={pathname === item.to}
+                    tooltip={item.label}
+                  >
+                    <Link to={item.to}>
+                      <item.icon />
+                      <span>{item.label}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+
+      <SidebarRail />
+    </Sidebar>
   );
 }

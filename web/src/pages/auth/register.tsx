@@ -36,10 +36,10 @@ export function RegisterPage() {
   return (
     <AuthLayout
       title="创建账号"
-      description="几分钟内完成应用接入与评价监控。"
+      description="几分钟内完成应用接入与评论监控。"
       footer={
         <>
-          已有账号？{' '}
+          已有账号？{''}
           <Link to="/login" className="font-medium text-primary hover:underline">
             直接登录
           </Link>
@@ -70,12 +70,12 @@ export function RegisterPage() {
           </Label>
           <Input id="workspaceName" placeholder="默认使用你的称呼" {...form.register('workspaceName')} />
         </div>
-        {error ? <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p> : null}
-        <Button type="submit" className="w-full" loading={mutation.isPending}>
+        {error ? <p className="rounded-md bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{error}</p> : null}
+        <Button type="submit" size="sm" className="w-full" loading={mutation.isPending}>
           注册并进入
         </Button>
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          注册即表示你同意平台仅通过官方商店接口采集评价，并将凭据以 AES-256-GCM 加密存储。
+          注册即表示你同意平台仅通过官方商店接口采集评论，并将凭据以 AES-256-GCM 加密存储。
         </p>
       </form>
     </AuthLayout>

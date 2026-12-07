@@ -5,6 +5,7 @@ import { fetchWorkspace, fetchWorkspaceMembers, updateWorkspace } from '@/lib/ap
 import { qk } from '@/lib/queryKeys';
 import { PageHeader, SectionCard, LoadingBlock, ErrorBlock } from '@/components/common/page';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, THead, TBody, TR, TH, TD } from '@/components/ui/table';
@@ -50,13 +51,16 @@ export function SettingsWorkspacePage() {
 
   return (
     <div>
-      <PageHeader title="工作区设置" description="管理工作区名称与成员权限。" />
+      <PageHeader
+        title="工作区设置"
+        description="管理工作区名称与成员权限。"
+      />
 
       {detailQuery.isError ? (
         <ErrorBlock message="工作区信息加载失败" onRetry={() => detailQuery.refetch()} />
       ) : null}
 
-      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <SectionCard title="基本信息" description={canManage ? '仅拥有者与管理员可修改。' : '你没有修改工作区设置的权限。'}>
           {detailQuery.isLoading ? (
             <LoadingBlock rows={3} />
@@ -91,9 +95,9 @@ export function SettingsWorkspacePage() {
               {detailQuery.data?.createdAt ? (
                 <p className="text-[11px] text-muted-foreground">创建于 {formatDate(detailQuery.data.createdAt)}</p>
               ) : null}
-              {error ? <p className="text-xs text-destructive">{error}</p> : null}
+              {error ? <p className="text-[12px] text-destructive">{error}</p> : null}
               {canManage ? (
-                <Button type="submit" loading={mutation.isPending}>
+                <Button type="submit" size="sm" loading={mutation.isPending}>
                   保存修改
                 </Button>
               ) : null}
@@ -101,32 +105,33 @@ export function SettingsWorkspacePage() {
           )}
         </SectionCard>
 
-        <SectionCard title="成员" description={`共 ${membersQuery.data?.length ?? 0} 人`}>
+        <SectionCard title="成员" description={`共 ${membersQuery.data?.length ?? 0} 人`} bodyClassName="p-0">
           {membersQuery.isLoading ? (
             <LoadingBlock rows={4} />
           ) : (
             <Table>
               <THead>
                 <TR>
-                  <TH>成员</TH>
-                  <TH>角色</TH>
+                  <TH className="w-full">成员</TH>
+                  <TH className="text-right">角色</TH>
                 </TR>
               </THead>
               <TBody>
                 {(membersQuery.data ?? []).map((member) => (
                   <TR key={member.userPublicId}>
-                    <TD>
-                      <p className="text-xs font-medium">{member.displayName ?? member.email}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {member.email} · 加入于 {formatDate(member.joinedAt)}
-                      </p>
+                    <TD className="max-w-0 whitespace-normal">
+                      <p className="truncate text-[12px] font-medium">{member.displayName ?? member.email}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">{member.email}</p>
+                      <p className="text-[11px] text-muted-foreground">加入于 {formatDate(member.joinedAt)}</p>
                     </TD>
-                    <TD className="text-xs">{ROLE_LABELS[member.role] ?? member.role}</TD>
+                    <TD className="text-right">
+                      <Badge tone="neutral">{ROLE_LABELS[member.role] ?? member.role}</Badge>
+                    </TD>
                   </TR>
                 ))}
                 {!membersQuery.data?.length ? (
                   <TR key="empty">
-                    <TD colSpan={2} className="py-6 text-center text-xs text-muted-foreground">
+                    <TD colSpan={2} className="py-6 text-center text-[12px] text-muted-foreground">
                       暂无成员
                     </TD>
                   </TR>

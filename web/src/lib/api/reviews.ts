@@ -20,6 +20,11 @@ export function fetchReviews(params: ReviewListParams, workspaceId: string) {
   return requestList<Review>('/reviews', { workspaceId, ...params });
 }
 
+/** 列表筛选项：当前工作区评论里出现过的国家，按数量倒序 */
+export function fetchReviewCountries(workspaceId: string) {
+  return requestData<{ countries: { countryCode: string; count: number }[] }>('/reviews/countries', { workspaceId });
+}
+
 export function fetchReview(id: string, workspaceId: string) {
   return requestData<ReviewDetail>(`/reviews/${id}`, { workspaceId });
 }
@@ -34,4 +39,9 @@ export function fetchReviewNotes(id: string, workspaceId: string) {
 
 export function createReviewNote(id: string, content: string, workspaceId: string) {
   return requestData<ReviewNote>(`/reviews/${id}/notes`, { method: 'POST', body: { content }, workspaceId });
+}
+
+/** 发布开发者回复到商店（App Store / Google Play），成功后会同步写入本地评论。 */
+export function replyToReview(id: string, body: string, workspaceId: string) {
+  return requestData<ReviewDetail>(`/reviews/${id}/reply`, { method: 'POST', body: { body }, workspaceId });
 }
