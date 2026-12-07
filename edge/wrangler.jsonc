@@ -17,8 +17,8 @@
   ],
   "vars": {
     "ENVIRONMENT": "production",
-    "WEB_ORIGIN": "http://127.0.0.1:5160",
-    "DASH_ORIGIN": "http://127.0.0.1:5161",
-    "ALLOW_PUBLIC_REGISTRATION": "true"
+    "WEB_ORIGIN": "https://reviewmonitor-web.pages.dev",
+    "DASH_ORIGIN": "https://reviewmonitor-dash.pages.dev",
+    "ALLOW_PUBLIC_REGISTRATION": "false"
   }
 }

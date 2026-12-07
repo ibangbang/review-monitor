@@ -7,6 +7,10 @@
 - 四个 `JWT_*` / `CREDENTIAL_ENCRYPTION_KEY` 已 `wrangler secret put`；管理员密码与这四个密钥
   备份在 `edge/.prod-secrets.local`（已 gitignore，**不要提交，也不要丢**——密钥只在创建时可见）
 - 管理员账号已种入远端 D1：`admin@reviewmonitor.local`（密码见上面的备份文件）
+- 前端：`https://reviewmonitor-web.pages.dev`（用户端）、`https://reviewmonitor-dash.pages.dev`（管理端），
+  各带一个 `functions/api/[[route]].ts` 把同源 `/api/*` 反代到 Worker
+- 注册已关闭（`ALLOW_PUBLIC_REGISTRATION=false`），账号用 `pnpm db:seed:user` 开通
+- **本机访问 pages.dev / workers.dev 都要走代理**（例如 `HTTPS_PROXY=http://127.0.0.1:7897`）
 - 本机直连 workers.dev 会超时，需要 `--proxy http://127.0.0.1:7897`（或让终端走代理）
 
 只在首次部署时按顺序做一遍；之后的日常发布是 `pnpm deploy`。
@@ -77,27 +81,50 @@ Cron 时区是 UTC；每日摘要在 `DIGEST_HOUR_UTC`（默认 1，即北京时
 pnpm db:seed:admin admin@example.com '<强密码>' "平台管理员" --remote
 ```
 
-## 6. 前端
+## 6. 前端（Cloudflare Pages + 同源反代）
 
-web / dash 是纯静态 Vite 产物，用 Pages 或任意静态托管：
+web / dash 各有一个 Pages 项目：`reviewmonitor-web`、`reviewmonitor-dash`。项目根目录下的
+`functions/api/[[route]].ts` 是 Pages Function，把同源 `/api/*` 转发到上面的 Worker。
+
+为什么不在前端直接 `VITE_API_BASE` 指 Worker：`pages.dev` 与 `workers.dev` 属于不同站点，
+会话 Cookie 是 `SameSite=Lax`，跨站请求不会带上，登录态会直接失效。反代保持同源，Cookie 落在
+Pages 域名上，Worker 只需把 `WEB_ORIGIN` / `DASH_ORIGIN` 配成 Pages 域名（Origin 校验照旧生效）。
 
 ```bash
-pnpm --dir web build      # dist/，接口路径写死为 /api/v1
-pnpm --dir dash build
+# web
+cd web && pnpm build
+npx wrangler pages deploy dist --project-name reviewmonitor-web --branch main --commit-dirty=true --force
+
+# dash
+cd dash && pnpm build
+npx wrangler pages deploy dist --project-name reviewmonitor-dash --branch main --commit-dirty=true --force
 ```
 
-两种接法（二选一）：
+- **必须加 `--force`**：新版 Pages 会委派给 Workers Static Assets，直接重跑会整目录上传并在
+  免费版 20000 文件上限上报错；`--force` 走旧版 Pages 部署通道。
+- 换域名时改 `wrangler.jsonc` 的 `WEB_ORIGIN` / `DASH_ORIGIN` 后重新 `pnpm deploy` Worker，
+  否则写请求会被 CSRF 拦成 `CSRF_ORIGIN_REJECTED`。
+- 反代上游默认 `https://reviewmonitor-edge.wkgw.workers.dev`，换 Worker 域名时改
+  `web/functions/api/[[route]].ts` 与 `dash/functions/api/[[route]].ts` 的 `DEFAULT_UPSTREAM`
+  （或在 Pages 项目里设 `API_UPSTREAM` 环境变量）。
 
-- **同域反代**：让 `https://<web 域名>/api/v1/*` 反代到 `https://reviewmonitor-edge.<账号>.workers.dev/api/v1/*`，前端零配置。
-- **跨域直连**：前端构建前设置 `VITE_API_BASE=https://reviewmonitor-edge.<账号>.workers.dev/api/v1`；
-  Cookie 走 `SameSite=Lax` 的话需要把两端放同一站点（同一主域不同子域即可），并确认 `WEB_ORIGIN` /
-  `DASH_ORIGIN` 里写了前端域名，否则写请求会被 CSRF 拦成 `CSRF_ORIGIN_REJECTED`。
+## 7. 开通账号（注册已关闭）
+
+线上 `ALLOW_PUBLIC_REGISTRATION=false`，注册页显示「暂未开放」。开通账号：
+
+```bash
+pnpm db:seed:user <email> '<密码>' "<显示名>" ["<工作区名>"] --remote   # 建用户 + 工作区（owner）
+pnpm db:seed:admin <email> '<密码>' "<显示名>" --remote                 # 建/重置管理端账号（dash）
+```
+
+`seed-user` 与 `POST /auth/register` 写同样的三行（users / workspaces / workspace_members），
+可重复执行：已存在时只重置密码与显示名，不会重复建工作区。
 
 ## 验收
 
 ```bash
-curl -s https://<worker 域名>/api/v1/auth/capabilities   # {registrationEnabled, passwordResetEnabled:false}
+curl -s https://reviewmonitor-web.pages.dev/api/v1/auth/capabilities   # registrationEnabled:false
 ```
 
-再用浏览器登录 web，绑一条 mock 商店策略，点「立即执行」，等 1 分钟看评论是否入库
-（生产建议先用 mock 跑通再关 `STORE_MOCK_ENABLED`）。
+再用浏览器打开 `https://reviewmonitor-web.pages.dev` 登录（账号用 `db:seed:user` 开通），
+绑一条 mock 商店策略并点「立即执行」，几分钟内回评论页看数据是否入库。

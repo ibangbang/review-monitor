@@ -11,3 +11,9 @@ mysql-data/
 
 # 本地代理工作树与配置
 .claude/
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+!.env.example

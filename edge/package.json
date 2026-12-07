@@ -10,7 +10,8 @@
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply reviewmonitor --local",
     "db:migrate": "wrangler d1 migrations apply reviewmonitor --remote",
-    "db:seed:admin": "node scripts/seed-admin.mjs"
+    "db:seed:admin": "node scripts/seed-admin.mjs",
+    "db:seed:user": "node scripts/seed-user.mjs"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
