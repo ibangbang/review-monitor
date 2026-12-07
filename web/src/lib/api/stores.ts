@@ -53,11 +53,11 @@ export const SUPPORTED_STORES: StoreType[] = ['apple', 'google', 'huawei', 'mock
  * 各市场需要的「商店应用 ID」字段。新增市场时在这里加一行，应用的「商店配置」表单会自动出现对应选项，
  * 数据存进 `application_stores`（一个应用 × 一个市场一行），不需要改数据库。
  */
-/** 各市场的商店页链接示例，仅用于输入框占位文案 */
+/** 各市场的商店页链接示例，仅用于输入框占位文案（示例 ID 均为占位值，不要填真实应用） */
 export const STORE_URL_PLACEHOLDERS: Record<string, string> = {
-  apple: 'https://apps.apple.com/cn/app/id6742207253',
+  apple: 'https://apps.apple.com/cn/app/id0000000000',
   google: 'https://play.google.com/store/apps/details?id=com.example.app',
-  huawei: 'https://appgallery.huawei.com/app/C123456789',
+  huawei: 'https://appgallery.huawei.com/app/C0000000000',
 };
 
 export type StoreIdField = {
@@ -75,15 +75,15 @@ export const STORE_ID_FIELDS: StoreIdField[] = [
   {
     storeType: 'apple',
     label: 'App Store',
-    hint: 'App Store 链接里的数字 ID',
-    placeholder: '6742207253',
+    hint: 'App Store 应用页链接里 /id 后面的数字',
+    placeholder: '0000000000',
     shortLabel: 'App Store',
-    shortHint: '数字 ID',
+    shortHint: '链接 /id 后的数字',
   },
   {
     storeType: 'google',
     label: 'Google Play',
-    hint: 'Play Console 里的包名',
+    hint: 'Play 链接 details?id= 后面的包名，与 Play Console 里一致',
     placeholder: 'com.example.app',
     shortLabel: 'Google Play',
     shortHint: '包名',
@@ -91,7 +91,7 @@ export const STORE_ID_FIELDS: StoreIdField[] = [
   {
     storeType: 'huawei',
     label: '华为应用市场',
-    hint: 'AGC 应用信息里的 APP ID',
+    hint: 'AppGallery Connect › 应用信息里的 APP ID',
     placeholder: '123456789',
     shortLabel: '华为',
     shortHint: 'AGC APP ID',
