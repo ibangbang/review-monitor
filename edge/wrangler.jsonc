@@ -7,17 +7,16 @@
   "observability": { "enabled": true },
   // 每分钟跑一次调度：扫描到期配置 → 领取采集任务 → 投递通知出箱。
   "triggers": { "crons": ["* * * * *"] },
-  // Replace database_id with the id printed by `wrangler d1 create reviewmonitor`.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "reviewmonitor",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "ad99a1c6-8e7b-42f4-a638-cf33f14f4a27",
       "migrations_dir": "migrations"
     }
   ],
   "vars": {
-    "ENVIRONMENT": "development",
+    "ENVIRONMENT": "production",
     "WEB_ORIGIN": "http://127.0.0.1:5160",
     "DASH_ORIGIN": "http://127.0.0.1:5161",
     "ALLOW_PUBLIC_REGISTRATION": "true"

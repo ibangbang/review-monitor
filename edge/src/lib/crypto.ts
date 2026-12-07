@@ -7,7 +7,9 @@
 
 const encoder = new TextEncoder();
 export const PASSWORD_SCHEME = ['pbkdf2', 'sha256'].join('-');
-export const PASSWORD_ITERATIONS = 210_000;
+// Workers 的 WebCrypto 拒绝 >100000 次迭代（NotSupportedError），
+// 本地 workerd 不强制，所以线上才暴雷；这里贴着上限取值。
+export const PASSWORD_ITERATIONS = 100_000;
 const PASSWORD_KEY_BITS = 256;
 const SALT_BYTES = 16;
 

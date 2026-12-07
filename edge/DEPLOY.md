@@ -1,5 +1,14 @@
 # edge 部署到 Cloudflare（Workers + D1 + Cron）
 
+**当前线上状态（2026-12-07）**
+
+- Worker：`https://reviewmonitor-edge.wkgw.workers.dev`（账号 `asillyfox@gmail.com`）
+- D1：`reviewmonitor`，`database_id = ad99a1c6-8e7b-42f4-a638-cf33f14f4a27`，四个迁移已应用到远端
+- 四个 `JWT_*` / `CREDENTIAL_ENCRYPTION_KEY` 已 `wrangler secret put`；管理员密码与这四个密钥
+  备份在 `edge/.prod-secrets.local`（已 gitignore，**不要提交，也不要丢**——密钥只在创建时可见）
+- 管理员账号已种入远端 D1：`admin@reviewmonitor.local`（密码见上面的备份文件）
+- 本机直连 workers.dev 会超时，需要 `--proxy http://127.0.0.1:7897`（或让终端走代理）
+
 只在首次部署时按顺序做一遍；之后的日常发布是 `pnpm deploy`。
 
 ## 0. 登录（需要你自己的浏览器）
@@ -53,6 +62,10 @@ npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY   # 一旦有过商店凭据�
 npx wrangler d1 migrations apply reviewmonitor --remote
 pnpm deploy            # = wrangler deploy
 ```
+
+密码哈希用 PBKDF2-SHA256 + 100000 次迭代：Workers 的 WebCrypto **拒绝 >100000 次**（抛
+`NotSupportedError`），本地 workerd 不强制，所以改成 210000 会有「本地能登录、线上 500」的坑。
+改迭代次数后必须重新种管理员（旧哈希解不开），见 `test/password-iterations.spec.ts`。
 
 `wrangler.jsonc` 已声明 `"triggers": { "crons": ["* * * * *"] }`，部署后每分钟会跑一次
 `runScheduledTick`（回收租约 → 建任务 → 采集 → 发通知 → 分析 → 告警 → 清理）。

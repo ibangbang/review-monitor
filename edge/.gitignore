@@ -6,3 +6,6 @@ node_modules/
 dist/
 coverage/
 *.log
+
+# 一次性生成的线上密钥备份（不要提交）
+.prod-secrets.local

@@ -14,7 +14,8 @@ import path from 'node:path';
 import { ulid } from 'ulid';
 
 const SCHEME = 'pbkdf2-sha256';
-const ITERATIONS = 210_000;
+// 与 src/lib/crypto.ts 的 PASSWORD_ITERATIONS 保持一致（Workers 上限 100000）。
+const ITERATIONS = 100_000;
 const KEY_BYTES = 32;
 
 function hashPassword(password) {
@@ -52,7 +53,8 @@ const { writeFileSync, unlinkSync } = await import('node:fs');
 writeFileSync(sqlFile, sql);
 try {
   const cmd = ['wrangler', 'd1', 'execute', 'reviewmonitor', '--file', sqlFile, '--yes'];
-  if (!remote) cmd.push('--local');
+  // wrangler 默认就是 --local，想写远端必须显式加 --remote。
+  cmd.push(remote ? '--remote' : '--local');
   execFileSync('npx', cmd, { cwd, stdio: 'inherit' });
   console.log(`✓ 管理员 ${email} 已写入${remote ? '远端' : '本地'} D1（public_id=${publicId}）`);
 } finally {
