@@ -4,24 +4,44 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目状态
 
-MVP 已实现四个**完全独立**的项目，各自拥有独立的 `package.json`、`node_modules`、`.env` 与构建产物：
+**当前主线是 `edge/`（Cloudflare Workers 原生后端）**：Hono + Drizzle + D1，取代 `api/`（NestJS + MySQL）与 `cloudworker/`（火山引擎 FC）。HTTP 契约完全一致（`/api/v1`、`{ data, meta }` 信封、ULID 公开 ID、同一套错误 `code`），`web/` 与 `dash/` 不需要改代码，只用 Vite 代理指向它：
+
+```bash
+cd edge && pnpm dev --port 8787          # wrangler dev + 本地 D1
+cd web  && VITE_API_PROXY=http://127.0.0.1:8787 pnpm dev
+cd dash && VITE_API_PROXY=http://127.0.0.1:8787 pnpm dev
+```
+
+`edge/README.md` 写了本地初始化（`pnpm db:migrate:local`、`.dev.vars`）、管理员种子（`pnpm db:seed:admin`）与部署步骤。`edge/src/worker/` 是采集与通知流水线，由 Cron Trigger（`wrangler.jsonc` 的 `triggers.crons`）每分钟触发一次；本地用 `curl "http://127.0.0.1:8787/__scheduled?cron=*+*+*+*+*"` 手动跑一轮。**`api/` 与 `cloudworker/` 仍在仓库里但已不是主线**（保留只为对照与回滚）。
+
+MVP 的四个原始项目（各自独立的 `package.json`、`node_modules`、`.env` 与构建产物）：
 
 | 目录 | 技术栈 | 默认端口 |
 |---|---|---|
-| `api/` | NestJS 11 + TypeORM 0.3 + MySQL 8 | 3060（`/api/v1`） |
-| `cloudworker/` | TypeScript（无框架），火山引擎函数计算入口 + CLI | 7070（仅本地内部触发验证） |
+| `edge/` | Hono + Drizzle ORM + Cloudflare D1 + Cron Trigger（**主线**） | 8787（`wrangler dev`，`/api/v1`） |
+| `api/` | NestJS 11 + TypeORM 0.3 + MySQL 8（旧后端） | 3060（`/api/v1`） |
+| `cloudworker/` | TypeScript（无框架），火山引擎函数计算入口 + CLI（旧 worker） | 7070（仅本地内部触发验证） |
 | `web/` | React 18 + Vite + TS + Tailwind + shadcn/ui（Radix 原语，组件在 `web/src/components/ui`） | 5160 |
 | `dash/` | React 18 + Vite + TS + Arco Design | 5161 |
 
-没有 pnpm workspace、没有共享包、**不使用 Docker**（用户明确要求，优先于 `07_MVP_PLAN.md` 中"初始化 Monorepo"的表述）。跨项目共享的只有 MySQL 数据库与 `CREDENTIAL_ENCRYPTION_KEY`。
+没有 pnpm workspace、没有共享包、**不使用 Docker**（用户明确要求，优先于 `07_MVP_PLAN.md` 中"初始化 Monorepo"的表述）。`web`/`dash` 通过 `VITE_API_PROXY` 指向任一个后端；`CREDENTIAL_ENCRYPTION_KEY` 必须与后端一致。
 
-数据库：本机 MySQL（`127.0.0.1:3306`，库 `reviewmonitor`），`api` 负责 migration / seed，`cloudworker` 直接读写同一库。
+数据库：主线是 D1（`edge/migrations/`，SQLite 语义：时间列是 ISO-8601 UTC 文本、布尔 0/1、JSON 存文本、`"cursor"` 必须加引号、无跨语句事务用 `DB.batch`、无行锁改用条件 UPDATE + 检查影响行数）。旧线是本机 MySQL（`127.0.0.1:3306`，库 `reviewmonitor`），`api` 负责 migration / seed，`cloudworker` 直接读写同一库。
 
 ## 常用命令
 
 每个项目目录内单独执行（使用 pnpm）：
 
 ```bash
+# edge（主线）
+pnpm install
+pnpm dev                       # wrangler dev，:8787（--test-scheduled 后可手动触发 cron）
+pnpm db:migrate:local          # 应用 migrations/ 到本地 D1
+pnpm db:migrate                # 应用到远端 D1（需先 wrangler d1 create）
+pnpm db:seed:admin <email> <password> [--remote]
+pnpm typecheck && pnpm test    # vitest：进程内 Workers 运行时 + 内存 D1，自带测试密钥与迁移
+pnpm deploy                    # wrangler deploy
+
 # api
 pnpm install
 pnpm start:dev                 # nest watch，:3060，Swagger 在 /api/docs
