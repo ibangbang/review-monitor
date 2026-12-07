@@ -11,6 +11,7 @@ import {
   KeyRound,
   HelpCircle,
   RefreshCw,
+  History,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -43,6 +44,7 @@ export const NAV: NavItem[] = [
   { to: '/app/applications', label: '应用', icon: Boxes },
   { to: '/app/stores', label: '商店', icon: Store },
   { to: '/app/sync', label: '同步策略', icon: RefreshCw },
+  { to: '/app/sync-history', label: '同步记录', icon: History },
   { to: '/app/notifications', label: '通知', icon: BellRing },
 ];
 

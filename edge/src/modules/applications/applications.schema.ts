@@ -104,3 +104,15 @@ export type CreateApplicationStoreInput = z.infer<typeof createApplicationStoreS
 export type UpdateApplicationStoreInput = z.infer<typeof updateApplicationStoreSchema>;
 export type CreateStoreAppInput = z.infer<typeof createStoreAppSchema>;
 export type UpdateStoreAppInput = z.infer<typeof updateStoreAppSchema>;
+
+export const syncTaskQuerySchema = z
+  .object({
+    status: z.enum(['pending', 'running', 'succeeded', 'failed', 'cancelled']).optional(),
+    storeType: z.enum(STORE_TYPES).optional(),
+    applicationId: z.string().max(26).optional(),
+    days: z.coerce.number().int().min(1).max(90).optional(),
+    ...paginationShape,
+  })
+  .strict();
+
+export type SyncTaskQuery = z.infer<typeof syncTaskQuerySchema>;

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellPlus, BellRing, MessageSquare, Plus, Send, Trash2, Webhook } from 'lucide-react';
+import { BellPlus, BellRing, MessageSquare, Pencil, Plus, Send, Trash2, Webhook } from 'lucide-react';
 import { useActiveWorkspace, useCanManage } from '@/store/session';
 import { qk } from '@/lib/queryKeys';
 import {
@@ -77,7 +77,10 @@ export function NotificationsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [channelOpen, setChannelOpen] = useState(false);
+  /** 非 null 时弹窗进入编辑模式（渠道类型不可改，凭据字段留空表示保持不变）。 */
+  const [editingChannel, setEditingChannel] = useState<NotificationChannel | null>(null);
   const [ruleOpen, setRuleOpen] = useState(false);
+  const [editingRule, setEditingRule] = useState<NotificationRule | null>(null);
 
   const channelsQuery = useQuery({
     queryKey: qk.channels(workspaceId ?? ''),
@@ -223,9 +226,9 @@ export function NotificationsPage() {
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                       {channel.channelType === 'telegram'
-                        ? `Chat ${String(channel.configPreview.chatId ?? '—')} · Token ${String(channel.configPreview.botToken ?? '')}`
+                        ? `Chat ${String(channel.configPreview.chatId ?? '—')} · Token ${String(channel.configPreview.botTokenMasked ?? '••••')}`
                         : String(channel.configPreview.url ?? '—')}
-                      {channel.channelType === 'feishu' && channel.configPreview.secret
+                      {channel.channelType !== 'telegram' && channel.configPreview.secretConfigured
                         ? ' · 已开启签名校验'
                         : ''}
                       {channel.lastTestedAt ? ` · 最近测试 ${formatRelative(channel.lastTestedAt)}` : ''}
@@ -238,6 +241,9 @@ export function NotificationsPage() {
                         disabled={toggleChannel.isPending}
                         onChange={(next) => toggleChannel.mutate({ id: channel.id, enabled: next })}
                       />
+                      <Button variant="ghost" size="icon-xs" aria-label="编辑渠道" onClick={() => setEditingChannel(channel)}>
+                        <Pencil />
+                      </Button>
                       <Button
                         variant="outline"
                         size="xs"
@@ -311,6 +317,9 @@ export function NotificationsPage() {
                         disabled={toggleRule.isPending}
                         onChange={(next) => toggleRule.mutate({ id: rule.id, enabled: next })}
                       />
+                      <Button variant="ghost" size="icon-xs" aria-label="编辑规则" onClick={() => setEditingRule(rule)}>
+                        <Pencil />
+                      </Button>
                       <Button
                         variant="ghost"
                         size="icon-xs"
@@ -389,10 +398,22 @@ export function NotificationsPage() {
           )}
         </SectionCard>
 
-      <ChannelDialog open={channelOpen} onClose={() => setChannelOpen(false)} workspaceId={workspaceId as string} />
+      <ChannelDialog
+        open={channelOpen || Boolean(editingChannel)}
+        channel={editingChannel}
+        onClose={() => {
+          setChannelOpen(false);
+          setEditingChannel(null);
+        }}
+        workspaceId={workspaceId as string}
+      />
       <RuleDialog
-        open={ruleOpen}
-        onClose={() => setRuleOpen(false)}
+        open={ruleOpen || Boolean(editingRule)}
+        rule={editingRule}
+        onClose={() => {
+          setRuleOpen(false);
+          setEditingRule(null);
+        }}
         workspaceId={workspaceId as string}
         channels={channelsQuery.data ?? []}
         applications={appsQuery.data?.items.map((app) => ({ id: app.id, name: app.name })) ?? []}
@@ -401,53 +422,97 @@ export function NotificationsPage() {
   );
 }
 
-function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose: () => void; workspaceId: string }) {
+function ChannelDialog({
+  open,
+  onClose,
+  workspaceId,
+  channel,
+}: {
+  open: boolean;
+  onClose: () => void;
+  workspaceId: string;
+  channel: NotificationChannel | null;
+}) {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const editing = Boolean(channel);
   const [channelType, setChannelType] = useState<ChannelType>('telegram');
   const [name, setName] = useState('');
   const [botToken, setBotToken] = useState('');
   const [chatId, setChatId] = useState('');
   const [url, setUrl] = useState('');
   const [secret, setSecret] = useState('');
+  const [clearSecret, setClearSecret] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const mutation = useMutation({
-    mutationFn: () =>
-      createChannel(
-        {
-          channelType,
-          name: name.trim() || DEFAULT_CHANNEL_NAMES[channelType],
-          config:
-            channelType === 'telegram'
-              ? { botToken: botToken.trim(), chatId: chatId.trim() }
-              : { url: url.trim(), ...(secret.trim() ? { secret: secret.trim() } : {}) },
-        },
-        workspaceId,
-      ),
-    onSuccess: () => {
-      toast.push('success', '渠道已创建');
-      queryClient.invalidateQueries({ queryKey: ['notification-channels'] });
-      onClose();
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setClearSecret(false);
+    setBotToken('');
+    setChatId('');
+    setUrl('');
+    setSecret('');
+    if (channel) {
+      setChannelType(channel.channelType as ChannelType);
+      setName(channel.name);
+    } else {
+      setChannelType('telegram');
       setName('');
-      setBotToken('');
-      setChatId('');
-      setUrl('');
-      setSecret('');
+    }
+  }, [open, channel]);
+
+  const mutation = useMutation({
+    mutationFn: () => {
+      const finalName = name.trim() || DEFAULT_CHANNEL_NAMES[channelType];
+      if (!editing) {
+        return createChannel(
+          {
+            channelType,
+            name: finalName,
+            config:
+              channelType === 'telegram'
+                ? { botToken: botToken.trim(), chatId: chatId.trim() }
+                : { url: url.trim(), ...(secret.trim() ? { secret: secret.trim() } : {}) },
+          },
+          workspaceId,
+        );
+      }
+      // 编辑：留空的字段不传，服务端按「保持不变」合并；勾选移除时传 null 删除密钥。
+      const config: Record<string, unknown> = {};
+      if (channelType === 'telegram') {
+        if (botToken.trim()) config.botToken = botToken.trim();
+        if (chatId.trim()) config.chatId = chatId.trim();
+      } else {
+        if (url.trim()) config.url = url.trim();
+        if (secret.trim()) config.secret = secret.trim();
+        else if (clearSecret) config.secret = null;
+      }
+      return updateChannel(
+        channel!.id,
+        { name: finalName, ...(Object.keys(config).length ? { config } : {}) },
+        workspaceId,
+      );
     },
-    onError: (err: unknown) => setError(err instanceof Error ? err.message : '创建失败'),
+    onSuccess: () => {
+      toast.push('success', editing ? '渠道已更新' : '渠道已创建');
+      queryClient.invalidateQueries({ queryKey: qk.channels(workspaceId) });
+      onClose();
+    },
+    onError: (err: unknown) => setError(err instanceof Error ? err.message : editing ? '保存失败' : '创建失败'),
   });
 
   function submit() {
-    if (channelType === 'telegram') {
+    if (channelType === 'telegram' && !editing) {
       if (!botToken.trim() || !chatId.trim()) {
         setError('请填写 Bot Token 与 Chat ID');
         return;
       }
-    } else if (!url.trim()) {
+    } else if (channelType !== 'telegram' && !editing && !url.trim()) {
       setError(channelType === 'feishu' ? '请填写飞书机器人 Webhook 地址' : '请填写 Webhook 地址');
       return;
-    } else if (channelType === 'feishu' && !/^https:\/\/open\.(feishu\.cn|larksuite\.com)\//.test(url.trim())) {
+    }
+    if (channelType === 'feishu' && url.trim() && !/^https:\/\/open\.(feishu\.cn|larksuite\.com)\//.test(url.trim())) {
       setError('飞书机器人地址应以 https://open.feishu.cn/open-apis/bot/v2/hook/ 或 open.larksuite.com 开头');
       return;
     }
@@ -456,22 +521,31 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="添加通知渠道">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={editing ? '编辑通知渠道' : '添加通知渠道'}
+      description={editing ? '留空的凭据字段保持原值，渠道类型不可修改。' : undefined}
+    >
       <div className="space-y-4">
         <div>
           <Label>渠道类型</Label>
-          <SegmentedGroup className="w-full">
-            {(['telegram', 'webhook'] as const).map((type) => (
-              <SegmentedItem
-                key={type}
-                active={channelType === type}
-                className="flex-1"
-                onClick={() => setChannelType(type)}
-              >
-                {type === 'telegram' ? 'Telegram' : 'Webhook'}
-              </SegmentedItem>
-            ))}
-          </SegmentedGroup>
+          {editing ? (
+            <p className="text-[13px]">{CHANNEL_LABELS[channelType] ?? channelType}</p>
+          ) : (
+            <SegmentedGroup className="w-full">
+              {(['telegram', 'webhook'] as const).map((type) => (
+                <SegmentedItem
+                  key={type}
+                  active={channelType === type}
+                  className="flex-1"
+                  onClick={() => setChannelType(type)}
+                >
+                  {type === 'telegram' ? 'Telegram' : 'Webhook'}
+                </SegmentedItem>
+              ))}
+            </SegmentedGroup>
+          )}
         </div>
 
         <div>
@@ -482,21 +556,21 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
         {channelType === 'telegram' ? (
           <>
             <div>
-              <Label htmlFor="ch-token" hint="从 @BotFather 获取">
+              <Label htmlFor="ch-token" hint={editing ? '留空保持不变' : '从 @BotFather 获取'}>
                 Bot Token
               </Label>
               <Input
                 id="ch-token"
                 value={botToken}
-                placeholder="123456789:AA…"
+                placeholder={editing ? '留空保持不变' : '123456789:AA…'}
                 onChange={(event) => setBotToken(event.target.value)}
               />
             </div>
             <div>
-              <Label htmlFor="ch-chat" hint="@channel 或数字 chat id">
+              <Label htmlFor="ch-chat" hint={editing ? '留空保持不变' : '@channel 或数字 chat id'}>
                 Chat ID
               </Label>
-              <Input id="ch-chat" value={chatId} placeholder="-1001234567890" onChange={(event) => setChatId(event.target.value)} />
+              <Input id="ch-chat" value={chatId} placeholder={editing ? '留空保持不变' : '-1001234567890'} onChange={(event) => setChatId(event.target.value)} />
             </div>
           </>
         ) : (
@@ -504,7 +578,7 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
             <div>
               <Label
                 htmlFor="ch-url"
-                hint={channelType === 'feishu' ? '群设置 → 群机器人 → 添加自定义机器人' : undefined}
+                hint={editing ? '留空保持不变' : channelType === 'feishu' ? '群设置 → 群机器人 → 添加自定义机器人' : undefined}
               >
                 {channelType === 'feishu' ? '飞书机器人 Webhook' : 'Webhook 地址'}
               </Label>
@@ -512,9 +586,11 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
                 id="ch-url"
                 value={url}
                 placeholder={
-                  channelType === 'feishu'
-                    ? 'https://open.feishu.cn/open-apis/bot/v2/hook/…'
-                    : 'https://…'
+                  editing
+                    ? '留空保持不变'
+                    : channelType === 'feishu'
+                      ? 'https://open.feishu.cn/open-apis/bot/v2/hook/…'
+                      : 'https://…'
                 }
                 onChange={(event) => setUrl(event.target.value)}
               />
@@ -522,17 +598,28 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
             <div>
               <Label
                 htmlFor="ch-secret"
-                hint={channelType === 'feishu' ? '机器人安全设置开启「签名校验」后填写' : '用于 HMAC 签名，可选'}
+                hint={editing ? '留空保持不变' : channelType === 'feishu' ? '机器人安全设置开启「签名校验」后填写' : '用于 HMAC 签名，可选'}
               >
                 {channelType === 'feishu' ? '签名校验密钥' : '签名密钥'}
               </Label>
               <Input
                 id="ch-secret"
                 value={secret}
-                placeholder="留空则不签名"
+                placeholder={editing ? '留空保持不变' : '留空则不签名'}
                 onChange={(event) => setSecret(event.target.value)}
               />
             </div>
+            {editing ? (
+              <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-foreground"
+                  checked={clearSecret}
+                  onChange={(event) => setClearSecret(event.target.checked)}
+                />
+                移除已保存的签名密钥
+              </label>
+            ) : null}
             <p className="text-[11px] text-muted-foreground">
               {channelType === 'feishu'
                 ? '消息以飞书卡片发送，低星评论为红色标题、同步失败与凭据失效为红色告警卡。'
@@ -548,7 +635,7 @@ function ChannelDialog({ open, onClose, workspaceId }: { open: boolean; onClose:
             取消
           </Button>
           <Button size="sm" loading={mutation.isPending} onClick={submit}>
-            保存渠道
+            {editing ? '保存修改' : '保存渠道'}
           </Button>
         </DialogFooter>
       </div>
@@ -562,13 +649,16 @@ function RuleDialog({
   workspaceId,
   channels,
   applications,
+  rule,
 }: {
   open: boolean;
   onClose: () => void;
   workspaceId: string;
   channels: NotificationChannel[];
   applications: { id: string; name: string }[];
+  rule: NotificationRule | null;
 }) {
+  const editing = Boolean(rule);
   const toast = useToast();
   const queryClient = useQueryClient();
   const [name, setName] = useState('低星评论提醒');
@@ -581,28 +671,51 @@ function RuleDialog({
   const [channelIds, setChannelIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    if (rule) {
+      setName(rule.name);
+      setEventType(rule.eventType);
+      setMinRating(rule.minRating ?? 1);
+      setMaxRating(rule.maxRating ?? 5);
+      setWindowMinutes(rule.windowMinutes ?? 60);
+      setThresholdCount(rule.thresholdCount ?? 3);
+      setApplicationIds(rule.applicationIds ?? []);
+      setChannelIds(rule.channelIds ?? []);
+      return;
+    }
+    setName('低星评论提醒');
+    setEventType('review.created');
+    setMinRating(1);
+    setMaxRating(2);
+    setWindowMinutes(60);
+    setThresholdCount(3);
+    setApplicationIds([]);
+    setChannelIds([]);
+  }, [open, rule]);
+
   const mutation = useMutation({
-    mutationFn: () =>
-      createRule(
-        {
-          name: name.trim(),
-          eventType,
-          minRating: isWindowEvent(eventType) ? null : minRating,
-          maxRating,
-          windowMinutes: isWindowEvent(eventType) ? windowMinutes : null,
-          thresholdCount: eventType === 'review.spike' ? thresholdCount : null,
-          applicationIds: applicationIds.length ? applicationIds : null,
-          channelIds: channelIds.length ? channelIds : null,
-          enabled: true,
-        },
-        workspaceId,
-      ),
+    mutationFn: () => {
+      const payload = {
+        name: name.trim(),
+        eventType,
+        minRating: isWindowEvent(eventType) ? null : minRating,
+        maxRating,
+        windowMinutes: isWindowEvent(eventType) ? windowMinutes : null,
+        thresholdCount: eventType === 'review.spike' ? thresholdCount : null,
+        applicationIds: applicationIds.length ? applicationIds : null,
+        channelIds: channelIds.length ? channelIds : null,
+        enabled: rule?.enabled ?? true,
+      };
+      return rule ? updateRule(rule.id, payload, workspaceId) : createRule(payload, workspaceId);
+    },
     onSuccess: () => {
-      toast.push('success', '通知规则已创建');
+      toast.push('success', editing ? '通知规则已更新' : '通知规则已创建');
       queryClient.invalidateQueries({ queryKey: ['notification-rules'] });
       onClose();
     },
-    onError: (err: unknown) => setError(err instanceof Error ? err.message : '创建失败'),
+    onError: (err: unknown) => setError(err instanceof Error ? err.message : editing ? '保存失败' : '创建失败'),
   });
 
   const isReviewEvent = eventType === 'review.created' || eventType === 'review.updated';
@@ -659,7 +772,12 @@ function RuleDialog({
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="新增通知规则" description="逐条评论、差评激增、每日摘要与失败告警使用不同的触发条件。">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={editing ? '编辑通知规则' : '新增通知规则'}
+      description="逐条评论、差评激增、每日摘要与失败告警使用不同的触发条件。"
+    >
       <div className="space-y-4">
         <div>
           <Label htmlFor="rule-name">规则名称</Label>

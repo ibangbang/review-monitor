@@ -37,10 +37,12 @@ describe('notification channels', () => {
     const user = await registerUser('notify-channels');
     const created = await createWebhookChannel(user);
 
+    // Webhook 地址本身就是凭据，预览必须打码。
     expect(created.configPreview).toEqual({
-      url: 'https://example.com/hooks/reviewmonitor',
+      url: 'https://example.com/…itor',
       secretConfigured: true,
     });
+    expect(JSON.stringify(created)).not.toContain('/hooks/reviewmonitor');
     const list = await api('/notification-channels', {
       cookie: user.cookie,
       headers: workspaceHeaders(user),
@@ -76,6 +78,56 @@ describe('notification channels', () => {
       headers: workspaceHeaders(user),
     });
     expect(after.body.meta.total).toBe(0);
+  });
+
+  test('merges config edits so blank fields keep the stored credentials', async () => {
+    const user = await registerUser('notify-merge');
+    const created = await createWebhookChannel(user);
+
+    const renamed = await api(`/notification-channels/${created.id}`, {
+      method: 'PATCH',
+      cookie: user.cookie,
+      headers: workspaceHeaders(user),
+      body: { name: 'Renamed only' },
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.data.configPreview).toEqual({
+      url: 'https://example.com/…itor',
+      secretConfigured: true,
+    });
+
+    // 空串 = 保持不变。
+    const blank = await api(`/notification-channels/${created.id}`, {
+      method: 'PATCH',
+      cookie: user.cookie,
+      headers: workspaceHeaders(user),
+      body: { config: { url: '', secret: '' } },
+    });
+    expect(blank.status).toBe(200);
+    expect(blank.body.data.configPreview).toEqual({
+      url: 'https://example.com/…itor',
+      secretConfigured: true,
+    });
+
+    // null = 删除该字段（清掉签名密钥）。
+    const cleared = await api(`/notification-channels/${created.id}`, {
+      method: 'PATCH',
+      cookie: user.cookie,
+      headers: workspaceHeaders(user),
+      body: { config: { secret: null } },
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.configPreview).toEqual({
+      url: 'https://example.com/…itor',
+      secretConfigured: false,
+    });
+
+    const stored = await testEnv.DB.prepare(
+      'SELECT config_ciphertext FROM notification_channels WHERE public_id = ?',
+    )
+      .bind(created.id)
+      .first<{ config_ciphertext: string }>();
+    expect(stored?.config_ciphertext.startsWith('v1.')).toBe(true);
   });
 
   test('masks telegram tokens and rejects malformed configs', async () => {

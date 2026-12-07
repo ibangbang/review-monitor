@@ -11,6 +11,7 @@ import { ApplicationNewPage } from '@/pages/app/application-new';
 import { ApplicationDetailPage } from '@/pages/app/application-detail';
 import { StoresPage } from '@/pages/app/stores';
 import { SyncPoliciesPage } from '@/pages/app/sync';
+import { SyncHistoryPage } from '@/pages/app/sync-history';
 import { StoreDetailPage } from '@/pages/app/store-detail';
 import { NotificationsPage } from '@/pages/app/notifications';
 import { AnalyticsPage } from '@/pages/app/analytics';
@@ -39,6 +40,7 @@ export function App() {
           <Route path="stores" element={<StoresPage />} />
           <Route path="stores/:connectionId" element={<StoreDetailPage />} />
           <Route path="sync" element={<SyncPoliciesPage />} />
+          <Route path="sync-history" element={<SyncHistoryPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
           <Route path="help" element={<HelpPage />} />

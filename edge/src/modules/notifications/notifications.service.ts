@@ -158,6 +158,23 @@ async function validateConfig(type: string, config: Record<string, unknown>): Pr
   throw DomainError.badRequest('UNSUPPORTED_CHANNEL_TYPE', 'Unsupported channel type');
 }
 
+/**
+ * 渠道预览只给「能不能认出是哪个群」的信息，不给完整地址：
+ * Webhook / 飞书地址本身就是凭据（飞书的 hook token 可直接往群里发消息）。
+ */
+export function maskChannelUrl(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw) return '';
+  try {
+    const url = new URL(raw);
+    const path = url.pathname.replace(/\/+$/, '');
+    const tail = path.slice(-4);
+    const maskedPath = path.length > 4 ? `/…${tail}` : '';
+    return `${url.origin}${maskedPath}${url.search ? '?…' : ''}`;
+  } catch {
+    return '…';
+  }
+}
+
 async function toPublicChannel(c: AppContext, channel: NotificationChannelRow): Promise<PublicChannel> {
   let preview: Record<string, unknown>;
   try {
@@ -167,7 +184,7 @@ async function toPublicChannel(c: AppContext, channel: NotificationChannelRow): 
       const token = typeof config.botToken === 'string' ? config.botToken : '';
       preview = { chatId: config.chatId, botTokenMasked: token ? `••••${token.slice(-4)}` : null };
     } else {
-      preview = { url: config.url, secretConfigured: Boolean(config.secret) };
+      preview = { url: maskChannelUrl(config.url), secretConfigured: Boolean(config.secret) };
     }
   } catch {
     preview = { unreadable: true };
@@ -239,9 +256,20 @@ export async function updateChannel(
   const channel = await findChannel(c, workspaceId, publicId);
   const patch: Partial<typeof notificationChannels.$inferInsert> = { updatedAt: nowIso() };
   if (dto.config !== undefined) {
-    await validateConfig(channel.channelType, dto.config);
+    // 编辑时字段留空表示「保持不变」，显式传 null 表示删除该字段（例如清掉签名密钥）。
+    const current = await decryptConfig(c, channel).catch(() => ({}) as Record<string, unknown>);
+    const merged: Record<string, unknown> = { ...current };
+    for (const [key, value] of Object.entries(dto.config)) {
+      if (value === undefined || value === '') continue;
+      if (value === null) {
+        delete merged[key];
+        continue;
+      }
+      merged[key] = value;
+    }
+    await validateConfig(channel.channelType, merged);
     const crypto = await getCrypto(c);
-    patch.configCiphertext = await crypto.encrypt(JSON.stringify(dto.config));
+    patch.configCiphertext = await crypto.encrypt(JSON.stringify(merged));
     patch.configKeyVersion = crypto.keyVersion;
   }
   if (dto.name !== undefined) patch.name = dto.name.trim();

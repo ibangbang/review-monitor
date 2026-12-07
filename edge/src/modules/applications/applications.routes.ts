@@ -10,6 +10,7 @@ import {
   createStoreAppSchema,
   storeAppListQuerySchema,
   storeAppQuerySchema,
+  syncTaskQuerySchema,
   updateApplicationSchema,
   updateApplicationStoreSchema,
   updateStoreAppSchema,
@@ -32,10 +33,19 @@ import {
   updateApplicationStore,
   updateStoreApp,
 } from './applications.service';
+import { getSyncTask, listSyncTasks } from './sync-tasks.service';
 
 export const applicationsRoutes = new Hono<AppEnv>();
 
-for (const path of ['/applications', '/applications/*', '/application-stores/*', '/store-apps', '/store-apps/*']) {
+for (const path of [
+  '/applications',
+  '/applications/*',
+  '/application-stores/*',
+  '/store-apps',
+  '/store-apps/*',
+  '/sync-tasks',
+  '/sync-tasks/*',
+]) {
   applicationsRoutes.use(path, authMiddleware, workspaceMiddleware);
 }
 
@@ -115,6 +125,13 @@ applicationsRoutes.get('/store-apps', async (c) => {
   const query = await parseQuery(c, storeAppListQuerySchema);
   return paginated(c, await listAllStoreApps(c, query));
 });
+
+applicationsRoutes.get('/sync-tasks', async (c) => {
+  const query = await parseQuery(c, syncTaskQuerySchema);
+  return paginated(c, await listSyncTasks(c, query));
+});
+
+applicationsRoutes.get('/sync-tasks/:id', async (c) => ok(c, await getSyncTask(c, c.req.param('id'))));
 
 applicationsRoutes.post('/store-apps/:id/sync', async (c) => {
   requireWorkspaceRole(c, ['owner', 'admin']);

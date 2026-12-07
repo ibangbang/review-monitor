@@ -18,6 +18,7 @@ const PAGE_LABELS: Record<string, string> = {
   applications: '应用',
   stores: '商店',
   sync: '同步策略',
+  'sync-history': '同步记录',
   notifications: '通知',
   analytics: '分析',
   settings: '设置',

@@ -125,7 +125,7 @@ MySQL 同时承担业务数据、任务队列（`review_tasks`）和通知 Outbo
 - 移动端：KPI 卡 `grid-cols-2`（≥ xl 变 4 列），侧栏在 `lg` 以下收进 `Sheet`；表格的次要列加 `hidden lg:table-cell`，避免小屏横向滚动。
 - 主题：亮色 / 暗色 / 跟随系统三态，由 `web/src/lib/theme.ts`（`rm-theme` 本地存储 + `class` 策略）驱动，入口在顶栏右侧的 ThemeMenu（`Sun`/`Moon` 图标）。暗色 token 全部写在 `src/index.css` 的 `.dark` 块（含 `--chart-1..5`、`--success/--warning/--star`）；**图表颜色必须用 `hsl(var(--chart-n))`**（`components/common/chart.tsx`），不要写死十六进制，否则暗色下柱体不可见；页面里出现 `amber-*/emerald-*` 等固定色阶时，必须同时给 `dark:` 变体。
 - 账号入口：左上角只放工作区切换，账号菜单（个人资料 / 工作区设置 / 安全设置 / 退出登录）在顶栏右上角 `nav-user` 下拉，不要再放回 sidebar footer。
-- 导航：工作台组为 概览/分析/评论/应用/商店/同步策略/通知（分析紧跟概览；通知在 `/app/notifications`，不在设置组）；设置组各自独立成页（个人资料 / 工作区 / 安全设置 / 使用帮助），**不用 SettingsTabs 这类页内分栏**，层级由顶栏 breadcrumb（`useCurrentTrail`：`设置 › 安全设置`）表达；旧的 `/app/settings/notifications` 仅保留重定向。页面顶部不放「共 N 条」这类随筛选变化的计数，避免布局抖动，计数放在列表底部。
+- 导航：工作台组为 概览/分析/评论/应用/商店/同步策略/同步记录/通知（分析紧跟概览；通知在 `/app/notifications`，不在设置组）；设置组各自独立成页（个人资料 / 工作区 / 安全设置 / 使用帮助），**不用 SettingsTabs 这类页内分栏**，层级由顶栏 breadcrumb（`useCurrentTrail`：`设置 › 安全设置`）表达；旧的 `/app/settings/notifications` 仅保留重定向。页面顶部不放「共 N 条」这类随筛选变化的计数，避免布局抖动，计数放在列表底部。
 - 帮助页在 `/app/help`（`web/src/pages/app/help.tsx`），入口三处：侧栏「设置」组末项「使用帮助」、顶栏问号图标、⌘K 搜「帮助」。内容四块：使用流程五步、各市场如何连接（Tabs：App Store / Google Play / 华为 / 演示商店，逐字段写「从哪里获取」）、通知怎么配、采集与状态说明 + 常见问题。**凭据字段必须与 `web/src/lib/store-credentials.ts` 的 `CREDENTIAL_FIELDS` 一致，市场支持范围以 `SUPPORTED_STORES`（apple/google/huawei/mock）为准，小米/OPPO/vivo 写「暂不支持」**；`api/src/modules/notifications/notifications.dto.ts` 的 `EVENT_TYPES` 变化时同步更新这页。
 
 ### 控件尺寸与间距（全站统一，改动前先看这一节）
@@ -159,6 +159,8 @@ MySQL 同时承担业务数据、任务队列（`review_tasks`）和通知 Outbo
 - **新评论按批次聚合通知**（防通知风暴）：一次采集任务里新增、命中规则的评论合并成**每条规则每渠道一条**消息，由 `rule-matcher.ts` 的 `buildOutboxForReviewBatch` 生成（`review-sync.service.ts` 的 `enqueueBatchNotifications` 调用，`persistPage` 只收集 `NewReviewSummary` 不再逐条发）。标题形如「应用 AAA 在 App Store收到 3 条新评论」，正文首行是低星数（`其中 2 条为 1–2 星，请及时查看。`）或平均分，再列最新 3 条摘要；payload 带 `reviewCount/lowRatingCount/averageRating/reviewIds/fields`；dedupe_key = `${task.public_id}:review.created:${rule.id}`。
 - **历史评论不通知**：`NOTIFY_MAX_REVIEW_AGE_DAYS`（默认 30，`cloudworker/src/config/env.ts`）之前的评论只入库，`isRecent()` 过滤掉；`review.updated` 同样只在评论是近期时才发。批量拉取老数据因此不会推一堆消息。
 - 新增事件要同时改：实体类型、`EVENT_TYPES`、Worker 生成点、`web/src/pages/app/notifications.tsx` 的 `EVENT_TYPE_LABELS` 与快捷模板。
+- 通知页的渠道与规则都支持编辑（渠道类型不可改，凭据字段留空 = 保持不变，勾选可移除签名密钥）；`GET /notification-channels` 的 `configPreview.url` 一律打码（`origin/…后四位`，Telegram 为 `botTokenMasked`），不回传完整 Webhook 地址。
+- 同步记录页在 `/app/sync-history`（`web/src/pages/app/sync-history.tsx`），数据来自 `GET /sync-tasks`（按应用/市场/状态/天数筛选，`GET /sync-tasks/:id` 返回 `attemptHistory` 执行日志）。
 - 通知页的「测试」走 `POST /notification-channels/:id/test`，响应为 `{success, statusCode, errorCode, errorMessage, testedAt}`；前端必须读 `success`/`errorMessage`（曾误读 `sent`/`message` 导致永远提示失败）。
 
 ## 同步策略（应用 × 市场连接）

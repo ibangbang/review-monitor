@@ -132,3 +132,57 @@ export function updateStoreApp(id: string, input: Partial<StoreAppInput>, worksp
 export function deleteStoreApp(id: string, workspaceId: string) {
   return requestData<void>(`/store-apps/${id}`, { method: 'DELETE', workspaceId });
 }
+
+export type SyncTaskStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+export type SyncTask = {
+  id: string;
+  taskType: string;
+  status: SyncTaskStatus;
+  attempts: number;
+  maxAttempts: number;
+  scheduledAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number | null;
+  fetchedCount: number;
+  insertedCount: number;
+  updatedCount: number;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  application: { id: string; name: string };
+  store: { storeType: StoreType; externalAppId: string; displayName: string | null };
+};
+
+export type SyncTaskAttempt = {
+  attemptNo: number;
+  status: string;
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  fetchedCount: number;
+  insertedCount: number;
+  updatedCount: number;
+  errorCode: string | null;
+  errorMessage: string | null;
+};
+
+export type SyncTaskDetail = SyncTask & { attemptHistory: SyncTaskAttempt[] };
+
+export type SyncTaskListParams = {
+  status?: SyncTaskStatus;
+  storeType?: StoreType;
+  applicationId?: string;
+  days?: number;
+  page?: number;
+  pageSize?: number;
+};
+
+export function fetchSyncTasks(params: SyncTaskListParams, workspaceId: string) {
+  return requestList<SyncTask>('/sync-tasks', { workspaceId, ...params });
+}
+
+export function fetchSyncTask(id: string, workspaceId: string) {
+  return requestData<SyncTaskDetail>(`/sync-tasks/${id}`, { workspaceId });
+}
