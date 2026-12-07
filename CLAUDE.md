@@ -12,6 +12,8 @@ cd web  && VITE_API_PROXY=http://127.0.0.1:8787 pnpm dev
 cd dash && VITE_API_PROXY=http://127.0.0.1:8787 pnpm dev
 ```
 
+**线上部署（2026-12-07 起）**：后端 `https://reviewmonitor-edge.wkgw.workers.dev`（D1 库 `reviewmonitor`），前端是 Cloudflare Pages 的 `reviewmonitor-web` 与 `reviewmonitor-dash`，各自用 `functions/api/[[route]].ts` 把同源 `/api/*` 反代到 Worker（`pages.dev` 与 `workers.dev` 跨站时 `SameSite=Lax` 的会话 Cookie 不会带上，所以不能直接跨域）。生产 `ALLOW_PUBLIC_REGISTRATION=false`，账号用 `pnpm db:seed:user <email> <password> [显示名] [工作区名] --remote` 开通；管理员用 `pnpm db:seed:admin`。步骤与坑（Pages 部署必须 `--force`、PBKDF2 迭代 ≤100000）见 `edge/DEPLOY.md`。
+
 `edge/README.md` 写了本地初始化（`pnpm db:migrate:local`、`.dev.vars`）、管理员种子（`pnpm db:seed:admin`）与部署步骤。`edge/src/worker/` 是采集与通知流水线，由 Cron Trigger（`wrangler.jsonc` 的 `triggers.crons`）每分钟触发一次；本地用 `curl "http://127.0.0.1:8787/__scheduled?cron=*+*+*+*+*"` 手动跑一轮。**`api/` 与 `cloudworker/` 仍在仓库里但已不是主线**（保留只为对照与回滚）。
 
 MVP 的四个原始项目（各自独立的 `package.json`、`node_modules`、`.env` 与构建产物）：
