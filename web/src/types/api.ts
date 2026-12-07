@@ -130,6 +130,43 @@ export type Review = {
   externalReviewId: string;
   application: { id: string; name: string; iconUrl: string | null };
   storeApp: { id: string; externalAppId: string; storeUrl: string | null; displayName: string | null };
+  /** 分析结果：未分析时为 null / 空数组。 */
+  sentiment: ReviewSentiment | null;
+  sentimentScore: number | null;
+  topics: ReviewTopic[];
+};
+
+export type ReviewSentiment = 'positive' | 'neutral' | 'negative';
+
+export type ReviewTopic =
+  | 'bugs'
+  | 'performance'
+  | 'ui'
+  | 'features'
+  | 'pricing'
+  | 'ads'
+  | 'support'
+  | 'account'
+  | 'content'
+  | 'other';
+
+export type SentimentAnalytics = {
+  asOf: string;
+  range: { from: string; to: string };
+  scope: { applicationId: string | null };
+  totals: {
+    total: number;
+    analyzed: number;
+    unanalyzed: number;
+    positive: number;
+    neutral: number;
+    negative: number;
+    positiveRatio: number | null;
+    neutralRatio: number | null;
+    negativeRatio: number | null;
+  };
+  buckets: { sentiment: ReviewSentiment; reviewCount: number; ratio: number | null }[];
+  topics: { topic: ReviewTopic; count: number; negativeCount: number }[];
 };
 
 export type ReviewEvent = {

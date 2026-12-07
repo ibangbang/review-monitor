@@ -9,12 +9,15 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Activity, BarChart3, MessageSquare, PieChart, Star, TriangleAlert, Clock3 } from 'lucide-react';
+import { Activity, BarChart3, Heart, MessageSquare, PieChart, Star, TriangleAlert, Clock3 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { AXIS_PROPS, CHART_PRIMARY, GRID_PROPS, ChartTooltip } from '@/components/common/chart';
 import { useActiveWorkspace } from '@/store/session';
 import { qk } from '@/lib/queryKeys';
 import { fetchApplications } from '@/lib/api/applications';
 import { fetchComparison, fetchDistribution, fetchOverview, fetchSyncHealth, fetchTrend } from '@/lib/api/analytics';
+import { fetchSentimentAnalytics } from '@/lib/api/reviews';
+import { SENTIMENT_LABELS, TOPIC_LABELS } from '@/components/common/sentiment';
 import {
   PageHeader,
   SectionCard,
@@ -103,6 +106,12 @@ export function AnalyticsPage() {
   const comparisonQuery = useQuery({
     queryKey: qk.analytics(workspaceId ?? '', 'comparison', range),
     queryFn: () => fetchComparison(range, workspaceId as string),
+    enabled: Boolean(workspaceId),
+  });
+
+  const sentimentQuery = useQuery({
+    queryKey: qk.analytics(workspaceId ?? '', 'sentiment', range),
+    queryFn: () => fetchSentimentAnalytics(range, workspaceId as string),
     enabled: Boolean(workspaceId),
   });
 
@@ -294,6 +303,75 @@ export function AnalyticsPage() {
             </ul>
           ) : (
             <EmptyState icon={<Activity />} title="还没有市场绑定" />
+          )}
+        </SectionCard>
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <SectionCard
+          title="评论情感"
+          description={`已分析 ${sentimentQuery.data?.totals.analyzed ?? 0} 条${
+            sentimentQuery.data?.totals.unanalyzed
+              ? ` · 待分析 ${sentimentQuery.data.totals.unanalyzed} 条`
+              : ''
+          }`}
+        >
+          {sentimentQuery.isLoading ? (
+            <LoadingBlock rows={4} />
+          ) : sentimentQuery.data && sentimentQuery.data.totals.analyzed > 0 ? (
+            <div className="space-y-3">
+              {sentimentQuery.data.buckets.map((bucket) => (
+                <div key={bucket.sentiment} className="flex items-center gap-3">
+                  <span className="w-8 shrink-0 text-[12px] font-medium text-muted-foreground">
+                    {SENTIMENT_LABELS[bucket.sentiment]}
+                  </span>
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={cn(
+                        'h-full rounded-full',
+                        bucket.sentiment === 'negative'
+                          ? 'bg-amber-400'
+                          : bucket.sentiment === 'positive'
+                            ? 'bg-emerald-500'
+                            : 'bg-muted-foreground/40',
+                      )}
+                      style={{ width: `${bucket.ratio ?? 0}%` }}
+                    />
+                  </div>
+                  <span className="w-24 shrink-0 text-right text-[11.5px] tabular-nums text-muted-foreground">
+                    {bucket.reviewCount} 条
+                    {bucket.ratio != null ? ` · ${bucket.ratio.toFixed(1)}%` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon={<Heart />} title="还没有分析结果" description="采集到新评论后会自动打标。" />
+          )}
+        </SectionCard>
+
+        <SectionCard title="常见主题" description="按命中评论数排序，点击查看对应评论">
+          {sentimentQuery.isLoading ? (
+            <LoadingBlock rows={4} />
+          ) : sentimentQuery.data?.topics.length ? (
+            <ul className="divide-y divide-border/60">
+              {sentimentQuery.data.topics.map((item) => (
+                <li key={item.topic}>
+                  <Link
+                    to={`/app/reviews?topic=${item.topic}`}
+                    className="flex items-center justify-between gap-3 py-2 text-[12.5px] hover:text-primary"
+                  >
+                    <span className="truncate">{TOPIC_LABELS[item.topic] ?? item.topic}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      {item.count} 条
+                      {item.negativeCount ? ` · 差评 ${item.negativeCount}` : ''}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState icon={<MessageSquare />} title="还没有主题数据" />
           )}
         </SectionCard>
       </div>

@@ -6,11 +6,12 @@ import { useActiveWorkspace } from '@/store/session';
 import { qk } from '@/lib/queryKeys';
 import { fetchReviewCountries, fetchReviews, updateReviewStatus } from '@/lib/api/reviews';
 import { fetchApplications } from '@/lib/api/applications';
-import type { Review, ReviewStatus } from '@/types/api';
+import type { Review, ReviewSentiment, ReviewStatus, ReviewTopic } from '@/types/api';
 import { PageHeader, LoadingBlock, ErrorBlock } from '@/components/common/page';
 import { StoreBadge } from '@/components/common/status';
 import { Badge } from '@/components/ui/badge';
 import { ReviewStatusSelect } from '@/components/common/review-status';
+import { SentimentBadge, TopicChips } from '@/components/common/sentiment';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { StarRating } from '@/components/ui/star-rating';
@@ -45,6 +46,8 @@ export function ReviewsPage() {
       rating: params.get('rating') ? Number(params.get('rating')) : undefined,
       storeType: params.get('storeType') ?? undefined,
       country: params.get('country') ?? undefined,
+      sentiment: (params.get('sentiment') as ReviewSentiment | null) ?? undefined,
+      topic: (params.get('topic') as ReviewTopic | null) ?? undefined,
       applicationId: params.get('applicationId') ?? undefined,
       sort: (params.get('sort') as 'newest' | 'oldest' | 'rating_desc' | 'rating_asc' | 'updated' | null) ?? 'newest',
       page: Number(params.get('page') ?? 1) || 1,
@@ -160,6 +163,17 @@ export function ReviewsPage() {
           ))}
         </Select>
 
+        <Select
+          className="h-8 w-[7.5rem] text-[12.5px]"
+          value={filters.sentiment ?? ''}
+          onChange={(event) => patchFilter('sentiment', event.target.value)}
+        >
+          <option value="">全部情感</option>
+          <option value="negative">差评</option>
+          <option value="neutral">中性</option>
+          <option value="positive">好评</option>
+        </Select>
+
         <Select className="h-8 w-[7.5rem] text-[12.5px]" value={filters.status ?? ''} onChange={(event) => patchFilter('status', event.target.value)}>
           <option value="">全部状态</option>
           <option value="unprocessed">待处理</option>
@@ -229,6 +243,8 @@ export function ReviewsPage() {
                           <p className="mt-0.5 line-clamp-2 text-[12px] text-muted-foreground">{review.contentExcerpt}</p>
                           <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                             <span>{review.authorName ?? '匿名用户'}</span>
+                            <SentimentBadge sentiment={review.sentiment} pendingLabel="待分析" />
+                            <TopicChips topics={review.topics} max={2} />
                             {review.developerReply ? (
                               <Badge tone="success" dot>
                                 已回复

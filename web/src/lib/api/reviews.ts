@@ -1,5 +1,13 @@
 import { requestData, requestList } from './client';
-import type { Review, ReviewDetail, ReviewNote, ReviewStatus } from '@/types/api';
+import type {
+  Review,
+  ReviewDetail,
+  ReviewNote,
+  ReviewSentiment,
+  ReviewStatus,
+  ReviewTopic,
+  SentimentAnalytics,
+} from '@/types/api';
 
 export type ReviewListParams = {
   applicationId?: string;
@@ -8,6 +16,8 @@ export type ReviewListParams = {
   status?: ReviewStatus | '';
   country?: string;
   appVersion?: string;
+  sentiment?: ReviewSentiment | '';
+  topic?: ReviewTopic | '';
   keyword?: string;
   from?: string;
   to?: string;
@@ -44,4 +54,12 @@ export function createReviewNote(id: string, content: string, workspaceId: strin
 /** 发布开发者回复到商店（App Store / Google Play），成功后会同步写入本地评论。 */
 export function replyToReview(id: string, body: string, workspaceId: string) {
   return requestData<ReviewDetail>(`/reviews/${id}/reply`, { method: 'POST', body: { body }, workspaceId });
+}
+
+/** 情感分布 + 主题 Top（/analytics/sentiment） */
+export function fetchSentimentAnalytics(
+  params: { days?: number; applicationId?: string },
+  workspaceId: string,
+) {
+  return requestData<SentimentAnalytics>('/analytics/sentiment', { workspaceId, ...params });
 }

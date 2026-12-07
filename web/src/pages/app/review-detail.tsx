@@ -7,6 +7,7 @@ import { qk } from '@/lib/queryKeys';
 import { createReviewNote, fetchReview, replyToReview, updateReviewStatus } from '@/lib/api/reviews';
 import type { ReviewStatus } from '@/types/api';
 import { PageHeader, SectionCard, LoadingBlock, ErrorBlock } from '@/components/common/page';
+import { SentimentBadge, TopicChips } from '@/components/common/sentiment';
 import { StoreBadge } from '@/components/common/status';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/input';
@@ -203,6 +204,27 @@ export function ReviewDetailPage() {
         </div>
 
         <div className="flex flex-col gap-4">
+          <SectionCard title="情感与主题">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <SentimentBadge sentiment={review.sentiment} pendingLabel="待分析" />
+                {review.sentimentScore != null ? (
+                  <span className="text-[11px] text-muted-foreground">
+                    倾向值 {review.sentimentScore.toFixed(2)}
+                  </span>
+                ) : null}
+              </div>
+              {review.topics?.length ? (
+                <TopicChips topics={review.topics} max={5} />
+              ) : (
+                <p className="text-[12px] text-muted-foreground">未识别到明确主题。</p>
+              )}
+              <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                由评论文本与星级自动判定，用来快速筛出需要回复的差评。
+              </p>
+            </div>
+          </SectionCard>
+
           <SectionCard title="来源信息">
             <dl className="space-y-2.5 text-[12px]">
               <Row label="应用">
