@@ -9,8 +9,10 @@ import {
   originCheckMiddleware,
   requestIdMiddleware,
 } from './lib/http';
+import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { applicationsRoutes } from './modules/applications/applications.routes';
 import { authRoutes } from './modules/auth/auth.routes';
+import { reviewsRoutes } from './modules/reviews/reviews.routes';
 import { storeConnectionsRoutes } from './modules/stores/store-connections.routes';
 import { usersRoutes } from './modules/users/users.routes';
 import { workspaceDetailRoutes, workspacesRoutes } from './modules/workspaces/workspaces.routes';
@@ -38,6 +40,8 @@ export function createApp() {
   app.route('/workspaces', workspacesRoutes);
   app.route('/workspaces/:workspaceId', workspaceDetailRoutes);
   app.route('/', applicationsRoutes);
+  app.route('/reviews', reviewsRoutes);
+  app.route('/analytics', analyticsRoutes);
   app.route('/store-connections', storeConnectionsRoutes);
 
   app.notFound((c) =>
