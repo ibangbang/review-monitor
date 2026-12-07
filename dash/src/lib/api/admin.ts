@@ -40,6 +40,13 @@ export async function fetchUsers(query: ListQuery) {
   return requestList<AdminUser>('/admin/users', query);
 }
 
+export async function resetUserPassword(userId: string, password: string) {
+  return request<{ userPublicId: string; resetAt: string }>(`/admin/users/${userId}/reset-password`, {
+    method: 'POST',
+    body: { password },
+  });
+}
+
 export async function fetchWorkspaces(query: ListQuery) {
   return requestList<AdminWorkspace>('/admin/workspaces', query);
 }

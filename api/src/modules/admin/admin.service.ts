@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { hash } from 'bcryptjs';
+import { In, IsNull, Repository } from 'typeorm';
 import { paginated } from '../../common/dto/pagination.dto';
 import { DomainException } from '../../common/errors/domain.exception';
 import {
@@ -16,6 +17,7 @@ import {
   StoreConnection,
   StoreSyncConfig,
   User,
+  UserSession,
   Workspace,
   WorkspaceMember,
 } from '../../database/entities';
@@ -24,6 +26,7 @@ import {
   AdminApplicationQueryDto,
   AdminAuditLogQueryDto,
   AdminRangeQueryDto,
+  AdminResetPasswordDto,
   AdminTaskQueryDto,
   AdminUserQueryDto,
   AdminWorkspaceQueryDto,
@@ -39,6 +42,7 @@ export interface AdminAuditMeta {
 export class AdminService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(UserSession) private readonly sessions: Repository<UserSession>,
     @InjectRepository(Workspace) private readonly workspaces: Repository<Workspace>,
     @InjectRepository(WorkspaceMember) private readonly members: Repository<WorkspaceMember>,
     @InjectRepository(Application) private readonly applications: Repository<Application>,
@@ -105,7 +109,7 @@ export class AdminService {
         keyword: `%${query.keyword.trim()}%`,
       });
     }
-    qb.orderBy('u.created_at', 'DESC')
+    qb.orderBy('u.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();
@@ -138,11 +142,28 @@ export class AdminService {
     );
   }
 
+  async resetUserPassword(publicId: string, dto: AdminResetPasswordDto, audit: AdminAuditMeta) {
+    const user = await this.users.findOne({ where: { publicId } });
+    if (!user) {
+      throw DomainException.notFound('USER_NOT_FOUND', 'User not found');
+    }
+    user.passwordHash = await hash(dto.password, 12);
+    await this.users.save(user);
+    const revoked = await this.sessions.update(
+      { userId: user.id, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
+    await this.recordAudit(audit, 'user.reset_password', 'user', user.publicId, null, {
+      sessionsRevoked: revoked.affected ?? 0,
+    });
+    return { userPublicId: user.publicId, resetAt: new Date() };
+  }
+
   async listWorkspaces(query: AdminWorkspaceQueryDto) {
     const qb = this.workspaces.createQueryBuilder('w');
     if (query.status) qb.andWhere('w.status = :status', { status: query.status });
     if (query.keyword) qb.andWhere('w.name LIKE :keyword', { keyword: `%${query.keyword.trim()}%` });
-    qb.orderBy('w.created_at', 'DESC')
+    qb.orderBy('w.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();
@@ -207,7 +228,7 @@ export class AdminService {
         { storeType: query.storeType },
       );
     }
-    qb.orderBy('a.created_at', 'DESC')
+    qb.orderBy('a.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();
@@ -354,7 +375,7 @@ export class AdminService {
         storeAppPublicId: query.storeAppId,
       });
     }
-    qb.orderBy('t.created_at', 'DESC')
+    qb.orderBy('t.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();
@@ -633,7 +654,7 @@ export class AdminService {
     if (query.resourceType) qb.andWhere('log.resource_type = :resourceType', { resourceType: query.resourceType });
     if (query.from) qb.andWhere('log.created_at >= :from', { from: new Date(query.from) });
     if (query.to) qb.andWhere('log.created_at <= :to', { to: new Date(query.to) });
-    qb.orderBy('log.created_at', 'DESC')
+    qb.orderBy('log.createdAt', 'DESC')
       .skip((query.page - 1) * query.pageSize)
       .take(query.pageSize);
     const [rows, total] = await qb.getManyAndCount();

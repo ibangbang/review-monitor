@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchMe, login } from '@/lib/api/auth';
+import { fetchAuthCapabilities, fetchMe, login } from '@/lib/api/auth';
 import { qk } from '@/lib/queryKeys';
 import { ApiError } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
@@ -48,6 +48,13 @@ export function LoginPage() {
 
   // 已登录（/auth/me 可用）就不该停在登录页
   const meQuery = useQuery({ queryKey: qk.me, queryFn: fetchMe, retry: false, staleTime: 60_000 });
+  const capabilitiesQuery = useQuery({
+    queryKey: ['auth', 'capabilities'],
+    queryFn: fetchAuthCapabilities,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  const registrationOpen = capabilitiesQuery.data?.registrationEnabled !== false;
 
   if (!mutation.isPending && !expired && (meQuery.isSuccess || useSession.getState().user)) {
     return <Navigate to={from && from.startsWith('/app') ? from : '/app/overview'} replace />;
@@ -58,12 +65,16 @@ export function LoginPage() {
       title="登录 ReviewMonitor"
       description="继续管理你的应用评论。"
       footer={
-        <>
-          还没有账号？{''}
-          <Link to="/register" className="font-medium text-primary hover:underline">
-            免费注册
-          </Link>
-        </>
+        registrationOpen ? (
+          <>
+            还没有账号？{''}
+            <Link to="/register" className="font-medium text-primary hover:underline">
+              免费注册
+            </Link>
+          </>
+        ) : (
+          <span>账号由管理员统一开通</span>
+        )
       }
     >
       <form className="space-y-4" onSubmit={form.handleSubmit((values) => mutation.mutate(values))}>

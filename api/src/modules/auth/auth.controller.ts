@@ -7,12 +7,14 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current.decorators';
 import { Public } from '../../common/decorators/public.decorator';
 import type { AppRequest, AuthUser } from '../../common/types/request.types';
 import { LoginDto, RegisterDto } from './auth.dto';
+import { isRegistrationEnabled } from './auth-capabilities';
 import { AuthService } from './auth.service';
 import { REFRESH_COOKIE, TokenService } from './token.service';
 
@@ -21,7 +23,17 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly tokens: TokenService,
+    private readonly config: ConfigService,
   ) {}
+
+  @Public()
+  @Get('capabilities')
+  capabilities() {
+    return {
+      registrationEnabled: isRegistrationEnabled(this.config.get('ALLOW_PUBLIC_REGISTRATION')),
+      passwordResetEnabled: false,
+    };
+  }
 
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })

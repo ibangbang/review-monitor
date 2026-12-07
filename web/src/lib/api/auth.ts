@@ -10,6 +10,15 @@ export type RegisterInput = {
 
 export type LoginInput = { email: string; password: string };
 
+export type AuthCapabilities = {
+  registrationEnabled: boolean;
+  passwordResetEnabled: boolean;
+};
+
+export async function fetchAuthCapabilities() {
+  return requestData<AuthCapabilities>('/auth/capabilities');
+}
+
 export async function register(input: RegisterInput) {
   return requestData<{ user: PublicUser; workspacePublicId: string; accessExpiresAt: string }>('/auth/register', {
     method: 'POST',

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { compare, hash } from 'bcryptjs';
 import { DataSource, In, IsNull, Repository } from 'typeorm';
@@ -12,6 +13,7 @@ import {
 } from '../../database/entities';
 import type { AuthUser } from '../../common/types/request.types';
 import { LoginDto, RegisterDto, UpdateProfileDto } from './auth.dto';
+import { isRegistrationEnabled } from './auth-capabilities';
 import { hashToken, IssuedTokens, TokenMeta, TokenService } from './token.service';
 
 export interface PublicUser {
@@ -31,6 +33,7 @@ export class AuthService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly tokenService: TokenService,
+    private readonly config: ConfigService,
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(UserSession) private readonly sessions: Repository<UserSession>,
     @InjectRepository(Workspace) private readonly workspaces: Repository<Workspace>,
@@ -38,6 +41,9 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto, meta: TokenMeta): Promise<SessionResult & { workspacePublicId: string }> {
+    if (!isRegistrationEnabled(this.config.get('ALLOW_PUBLIC_REGISTRATION'))) {
+      throw DomainException.forbidden('REGISTRATION_DISABLED', '当前实例未开放公开注册');
+    }
     const email = dto.email.trim().toLowerCase();
     const exists = await this.users.findOne({ where: { email } });
     if (exists) {

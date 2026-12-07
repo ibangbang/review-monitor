@@ -2,8 +2,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Link, useNavigate } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
-import { register as registerAccount } from '@/lib/api/auth';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { fetchAuthCapabilities, register as registerAccount } from '@/lib/api/auth';
 import { ApiError } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,12 +26,40 @@ export function RegisterPage() {
     defaultValues: { displayName: '', email: '', password: '', workspaceName: '' },
   });
 
+  const capabilitiesQuery = useQuery({
+    queryKey: ['auth', 'capabilities'],
+    queryFn: fetchAuthCapabilities,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
   const mutation = useMutation({
     mutationFn: registerAccount,
     onSuccess: () => navigate('/app/overview', { replace: true }),
   });
 
   const error = mutation.error instanceof ApiError ? mutation.error.message : null;
+
+  if (capabilitiesQuery.data?.registrationEnabled === false) {
+    return (
+      <AuthLayout
+        title="暂未开放注册"
+        description="当前实例由管理员统一开通账号。"
+        footer={
+          <Link to="/login" className="font-medium text-primary hover:underline">
+            返回登录
+          </Link>
+        }
+      >
+        <div className="space-y-4 text-sm text-muted-foreground">
+          <p>这个部署没有开放自助注册。请联系平台管理员为你创建账号，开通后再回来登录。</p>
+          <Link to="/login" className="font-medium text-primary hover:underline">
+            已有账号，去登录
+          </Link>
+        </div>
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout

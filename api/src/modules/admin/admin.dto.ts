@@ -10,6 +10,7 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { STORE_TYPES } from '../stores/stores.dto';
@@ -41,6 +42,13 @@ export class AdminKeywordQueryDto extends PaginationQueryDto {
   @IsString()
   @MaxLength(200)
   keyword?: string;
+}
+
+export class AdminResetPasswordDto {
+  @IsString()
+  @MinLength(12)
+  @MaxLength(64)
+  password!: string;
 }
 
 export class AdminUserQueryDto extends AdminKeywordQueryDto {

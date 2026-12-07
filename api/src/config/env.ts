@@ -16,6 +16,8 @@ export interface AppEnv {
   CREDENTIAL_ENCRYPTION_KEY: string;
   CREDENTIAL_KEY_VERSION: number;
   STORE_MOCK_ENABLED: string;
+  /** 公开注册开关；缺省 true，设为 false 后 /auth/register 返回 403。 */
+  ALLOW_PUBLIC_REGISTRATION?: string;
   TELEGRAM_API_BASE: string;
 }
 

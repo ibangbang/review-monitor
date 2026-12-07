@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -17,6 +18,7 @@ import {
   AdminApplicationQueryDto,
   AdminAuditLogQueryDto,
   AdminRangeQueryDto,
+  AdminResetPasswordDto,
   AdminTaskQueryDto,
   AdminUserQueryDto,
   AdminWorkspaceQueryDto,
@@ -45,6 +47,17 @@ export class AdminController {
   @Get('users')
   listUsers(@Query() query: AdminUserQueryDto) {
     return this.admin.listUsers(query);
+  }
+
+  @Post('users/:id/reset-password')
+  @HttpCode(200)
+  resetUserPassword(
+    @Param('id') id: string,
+    @Body() dto: AdminResetPasswordDto,
+    @CurrentAdmin() admin: AdminContext,
+    @Req() request: Request,
+  ) {
+    return this.admin.resetUserPassword(id, dto, auditMeta(admin, request));
   }
 
   @Get('workspaces')
