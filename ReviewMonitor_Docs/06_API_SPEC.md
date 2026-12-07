@@ -92,11 +92,16 @@
 | POST | `/applications` | 创建应用 |
 | GET | `/applications/:id` | 应用详情 |
 | PATCH | `/applications/:id` | 修改应用 |
-| DELETE | `/applications/:id` | 删除/归档应用 |
-| POST | `/applications/:id/store-apps` | 绑定市场条目 |
+| DELETE | `/applications/:id` | 归档应用（保留数据，汇总与列表中不再展示） |
+| DELETE | `/applications/:id/permanent` | 彻底删除应用：级联清理其评价、评价事件与备注、同步策略、采集任务与任务尝试记录（不可恢复，204） |
+| GET | `/applications/:id/stores` | 该应用的商店配置列表（`application_stores`） |
+| POST | `/applications/:id/stores` | 添加商店配置（`storeType` + `externalAppId` / `displayName` / `storeUrl`；重复市场 409 `APPLICATION_STORE_EXISTS`，`mock` 不允许配置 400 `STORE_TYPE_NOT_CONFIGURABLE`） |
+| PATCH | `/application-stores/:id` | 修改商店配置（`externalAppId` / `displayName` / `storeUrl` / `status`；市场不可改） |
+| DELETE | `/application-stores/:id` | 移除商店配置（仍有未删除的同步策略在用 → 409 `APPLICATION_STORE_IN_USE`，204） |
+| POST | `/applications/:id/store-apps` | 绑定市场条目（`externalAppId` 可省略：按市场从该应用的商店配置推导，缺 ID 返回 `STORE_APP_ID_REQUIRED` 422；同一应用在同一市场只能有一条策略，重复创建返回 `STORE_APP_ALREADY_BOUND` 409） |
 | GET | `/applications/:id/store-apps` | 市场条目列表 |
-| PATCH | `/store-apps/:id` | 更新市场绑定 |
-| DELETE | `/store-apps/:id` | 解绑市场条目 |
+| PATCH | `/store-apps/:id` | 更新市场绑定（`externalAppId` / `countryCode` / `storeUrl` / `displayName` / `iconUrl` / `status` / `enabled` / `intervalMinutes`；改 `externalAppId` 冲突返回 `STORE_APP_DUPLICATED` 409） |
+| DELETE | `/store-apps/:id` | 删除策略（软删：`status=disabled`，列表与统计不再返回，历史评价保留关联） |
 | GET | `/store-connections` | 市场连接列表 |
 | POST | `/store-connections` | 创建市场连接 |
 | POST | `/store-connections/:id/validate` | 测试授权 |
@@ -105,16 +110,22 @@
 
 创建连接请求不得在响应中返回已保存的密钥明文。
 
+应用对象带 `stores` 数组（`application_stores` 行，即「商店配置」）：`{ id, storeType, externalAppId, displayName, storeUrl, status, createdAt, updatedAt }`，一个应用可以有多个商店，各自独立增删改；`externalAppId` 为空串表示已配置但还没填 ID。新增市场只是在 `store_type` 里多一个取值，不涉及表结构变更。同步策略不再要求填写 `externalAppId`，由 API 从该应用该市场的商店配置推导（Google 可回退 `packageName`）并同步到已绑定的 `store_apps.external_app_id`；缺 ID 返回 `STORE_APP_ID_REQUIRED` 422（Apple 评论接口只认数字 App ID，华为只认 AGC App ID，不能用 bundle id / 包名代替）。`bundleId` / `packageName` 保留为历史字段。
+
+应用对象含两套评分：`averageRating` 是本地已采集评论的平均分，`officialRating` / `officialRatingCount` 是商店公开页的官方评分与评分人数（多商店按人数加权，由 CloudWorker 采集时刷新，可能为 `null`）。`GET /store-apps` 每项同样带 `officialRating` / `officialRatingCount` / `officialRatingUpdatedAt`；不传 `status` 时排除已删除（`disabled`）的策略，暂停（`paused`）仍返回；明确传 `status=disabled` 才列出已删除的。删除后重建同一策略会复用原记录（不会 409）。同一应用在同一市场最多一条策略，由唯一索引 `uk_store_apps_app_store (application_id, store_type)` 与 `createStoreApp()` 的 409 双重保证——两条策略会采回同一批外部评论，造成重复数据。评论本身按「商店给的三方评论 ID + 应用 + 市场」去重（唯一索引 `uk_reviews_app_store_ext`），采集不区分国家，国家只用于列表筛选。
+
 ## 6. 评价接口
 
 | Method | Path | 说明 |
 |---|---|---|
-| GET | `/reviews` | 评价列表 |
+| GET | `/reviews` | 评价列表（筛选：`applicationId` / `storeType` / `country` / `rating` / `status` / `appVersion` / `keyword` / `from` / `to` / `sort`；已归档应用默认不返回） |
+| GET | `/reviews/countries` | 评价列表的国家筛选项（`{countries:[{countryCode,count}]}`，按条数倒序，排除归档应用） |
 | GET | `/reviews/:id` | 评价详情 |
 | PATCH | `/reviews/:id/status` | 更新内部处理状态 |
 | GET | `/reviews/:id/events` | 评价变化历史 |
 | GET | `/reviews/:id/notes` | 内部备注列表 |
 | POST | `/reviews/:id/notes` | 新增备注 |
+| POST | `/reviews/:id/reply` | 发布开发者回复到商店（body 1–5000 字；已回复返回 `REVIEW_ALREADY_REPLIED` 409，商店不支持返回 `REPLY_NOT_SUPPORTED` 422） |
 
 `GET /reviews` 支持：
 - `applicationId`
@@ -130,7 +141,7 @@
 - `page`
 - `pageSize`
 
-所有筛选都必须限制在当前 Workspace 范围内。
+所有筛选都必须限制在当前 Workspace 范围内；已归档应用（`applications.status = 'archived'`）的评价默认不返回。
 
 ## 7. 通知接口
 
@@ -145,6 +156,7 @@
 | POST | `/notification-rules` | 创建规则 |
 | PATCH | `/notification-rules/:id` | 修改规则 |
 | GET | `/notification-history` | 通知历史 |
+| DELETE | `/notification-history` | 清空发送记录（仅删除已结束的 `sent`/`failed`/`cancelled`，返回 `{ deleted }`） |
 
 ## 8. Analytics 接口
 
@@ -169,12 +181,12 @@
 | GET | `/admin/users` | 用户列表 |
 | GET | `/admin/workspaces` | Workspace 列表 |
 | GET | `/admin/applications` | 平台应用列表 |
-| GET | `/admin/reviews` | 评价数据概览/排查 |
+| GET | `/admin/content-stats` | 内容聚合统计（评分分布/市场/国家/趋势，不含正文与作者） |
 | GET | `/admin/review-tasks` | 任务列表 |
 | GET | `/admin/review-tasks/:id` | 任务详情 |
 | POST | `/admin/review-tasks/:id/retry` | 重试任务 |
-| GET | `/admin/integrations` | Adapter 状态 |
-| GET | `/admin/notifications` | 通知状态 |
+| GET | `/admin/sync-health` | 采集链路健康（连接/同步新鲜度/失败错误码，不含凭据） |
+| GET | `/admin/notification-stats` | 通知投递统计（状态/渠道/错误码，不含接收地址与载荷） |
 | POST | `/admin/notifications/:id/retry` | 重试通知 |
 | GET | `/admin/system-health` | 系统健康 |
 | GET | `/admin/audit-logs` | 管理审计 |
