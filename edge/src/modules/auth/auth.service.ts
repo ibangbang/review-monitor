@@ -48,8 +48,12 @@ export function accessTtl(env: Env): number {
 }
 
 export function refreshTtl(env: Env): number {
-  return positiveNumber(env.REFRESH_TOKEN_TTL, 2_592_000);
+  // 180 天滑动会话：每次续期都会重新计时，正常使用不会掉线。
+  return positiveNumber(env.REFRESH_TOKEN_TTL, 15_552_000);
 }
+
+/** 两个标签页同时续期时，旧令牌会在毫秒级被重复提交；宽限期内视为良性竞态。 */
+const ROTATION_GRACE_MS = 60_000;
 
 function positiveNumber(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
@@ -186,13 +190,21 @@ export async function refresh(
     throw DomainError.unauthorized('REFRESH_TOKEN_INVALID', 'Refresh token is invalid');
   }
   if (session.revokedAt) {
-    // Token reuse after rotation: revoke every live session for this user.
-    await db
-      .update(userSessions)
-      .set({ revokedAt: nowIso() })
-      .where(and(eq(userSessions.userId, session.userId), isNull(userSessions.revokedAt)))
-      .run();
-    throw DomainError.unauthorized('REFRESH_TOKEN_REUSED', 'Session has been revoked');
+    const revokedAge = Date.now() - Date.parse(session.revokedAt);
+    const benignRace =
+      Boolean(session.replacedByTokenHash) &&
+      Number.isFinite(revokedAge) &&
+      revokedAge <= ROTATION_GRACE_MS;
+    if (!benignRace) {
+      // Token reuse after rotation: revoke every live session for this user.
+      await db
+        .update(userSessions)
+        .set({ revokedAt: nowIso() })
+        .where(and(eq(userSessions.userId, session.userId), isNull(userSessions.revokedAt)))
+        .run();
+      throw DomainError.unauthorized('REFRESH_TOKEN_REUSED', 'Session has been revoked');
+    }
+    // 良性竞态：继续为用户签发一组新令牌，不吊销其他会话。
   }
   if (Date.parse(session.expiresAt) <= Date.now()) {
     throw DomainError.unauthorized('REFRESH_TOKEN_EXPIRED', 'Refresh token expired');

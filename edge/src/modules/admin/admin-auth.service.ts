@@ -1,5 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import { requireSecret } from '../../config/env';
+import { requireSecret, type Env } from '../../config/env';
 import { adminSessions, adminUsers } from '../../db/schema';
 
 type AdminUserRow = typeof adminUsers.$inferSelect;
@@ -9,7 +9,6 @@ import { DomainError } from '../../lib/errors';
 import type { AppContext } from '../../lib/http';
 import { signAdminToken } from '../../lib/jwt';
 import { nowIso } from '../../lib/time';
-import { accessTtl } from '../auth/auth.service';
 import type { AdminLoginInput } from './admin.schema';
 import { extractAdminToken, requestMeta } from './admin.middleware';
 
@@ -45,11 +44,13 @@ export async function loginAdmin(c: AppContext, dto: AdminLoginInput) {
     throw DomainError.forbidden('ADMIN_DISABLED', 'Administrator is not available');
   }
 
+  // 管理端没有 refresh 流程：签发 7 天有效的会话令牌（可用 ADMIN_SESSION_TTL 覆盖），
+  // 退出登录会吊销 admin_sessions 行，因此不必像用户端那样 15 分钟就掉线。
   const issued = await signAdminToken(
     String(admin.id),
     admin.email,
     requireSecret(c.env, 'JWT_ADMIN_SECRET'),
-    accessTtl(c.env),
+    adminSessionTtl(c.env),
   );
   const meta = requestMeta(c);
   const now = nowIso();
@@ -74,6 +75,11 @@ export async function loginAdmin(c: AppContext, dto: AdminLoginInput) {
     admin: toPublicAdmin({ ...admin, lastLoginAt: now, updatedAt: now }),
     accessExpiresAt: issued.expiresAt,
   };
+}
+
+export function adminSessionTtl(env: Env): number {
+  const raw = Number(env.ADMIN_SESSION_TTL);
+  return Number.isFinite(raw) && raw > 0 ? raw : 604_800;
 }
 
 export async function logoutAdmin(c: AppContext): Promise<void> {

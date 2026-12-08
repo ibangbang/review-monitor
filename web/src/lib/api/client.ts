@@ -29,6 +29,42 @@ type RequestOptions = {
   query?: Record<string, string | number | boolean | null | undefined>;
 };
 
+/**
+ * 静默续期：access token 只有 15 分钟，refresh token 是滑动续期的长期会话。
+ * 任何 401 先尝试续期一次再重发原请求；只有续期也失败才广播掉线。
+ * 并发请求共用同一个 Promise，避免多个请求同时轮换 refresh token 触发
+ * 服务端的「令牌重用」保护（会吊销全部会话）。
+ */
+let refreshPromise: Promise<boolean> | null = null;
+
+function refreshSession(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const response = await fetch(`${BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+        return response.ok;
+      } catch {
+        return false;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+}
+
+function isAuthEntryPath(path: string): boolean {
+  return (
+    path.startsWith('/auth/login') ||
+    path.startsWith('/auth/register') ||
+    path.startsWith('/auth/refresh') ||
+    path.startsWith('/auth/logout')
+  );
+}
+
 export type RawResponse<T> = {
   data: T;
   meta: { requestId?: string; page?: number; pageSize?: number; total?: number };
@@ -48,20 +84,25 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (workspaceId) headers['X-Workspace-Id'] = workspaceId;
 
+  const init: RequestInit = {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'include',
+  };
+
   let response: Response;
   try {
-    response = await fetch(url, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'include',
-    });
+    response = await fetch(url, init);
+    if (response.status === 401 && !isAuthEntryPath(path)) {
+      const refreshed = await refreshSession();
+      if (refreshed) response = await fetch(url, init);
+      if (response.status === 401) {
+        window.dispatchEvent(new CustomEvent('reviewmonitor:unauthorized'));
+      }
+    }
   } catch {
     throw new ApiError(0, { code: 'NETWORK_ERROR', message: '网络异常，请检查 API 服务是否运行' });
-  }
-
-  if (response.status === 401) {
-    window.dispatchEvent(new CustomEvent('reviewmonitor:unauthorized'));
   }
 
   if (response.status === 204) {
@@ -132,17 +173,20 @@ export async function requestBlob(
   const headers: Record<string, string> = {};
   if (options.workspaceId) headers['X-Workspace-Id'] = options.workspaceId;
 
+  const url = `${BASE_URL}${path}${queryString ? `?${queryString}` : ''}`;
+  const init: RequestInit = { headers, credentials: 'include' };
   let response: Response;
   try {
-    response = await fetch(`${BASE_URL}${path}${queryString ? `?${queryString}` : ''}`, {
-      headers,
-      credentials: 'include',
-    });
+    response = await fetch(url, init);
+    if (response.status === 401 && !isAuthEntryPath(path)) {
+      const refreshed = await refreshSession();
+      if (refreshed) response = await fetch(url, init);
+      if (response.status === 401) {
+        window.dispatchEvent(new CustomEvent('reviewmonitor:unauthorized'));
+      }
+    }
   } catch {
     throw new ApiError(0, { code: 'NETWORK_ERROR', message: '网络异常，请检查 API 服务是否运行' });
-  }
-  if (response.status === 401) {
-    window.dispatchEvent(new CustomEvent('reviewmonitor:unauthorized'));
   }
   if (!response.ok) {
     const text = await response.text();

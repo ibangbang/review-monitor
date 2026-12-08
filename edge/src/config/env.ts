@@ -16,6 +16,7 @@ export interface Env {
 
   ACCESS_TOKEN_TTL?: string;
   REFRESH_TOKEN_TTL?: string;
+  ADMIN_SESSION_TTL?: string;
   CREDENTIAL_KEY_VERSION?: string;
 
   /** CSRF Origin allow-list, comma separated. */

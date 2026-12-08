@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { api, cookieHeader, pickCookie, registerUser, uniqueEmail } from './helpers';
+import { api, cookieHeader, pickCookie, registerUser, testEnv, uniqueEmail } from './helpers';
 
 const PASSWORD = ['correct','horse','battery','staple'].join('-');
 
@@ -100,6 +100,17 @@ describe('auth', () => {
     expect(rotated.status).toBe(200);
     const secondCookie = refreshCookie(rotated.setCookies);
     expect(secondCookie).not.toBe(firstCookie);
+
+    // 两个标签页同时续期会毫秒级重复提交旧令牌：宽限期内按良性竞态放行。
+    const reusedWithinGrace = await api('/auth/refresh', { method: 'POST', cookie: firstCookie });
+    expect(reusedWithinGrace.status).toBe(200);
+
+    // 超过宽限期再重用旧令牌，才按攻击处理：吊销该用户全部会话。
+    await testEnv.DB.prepare(
+      `UPDATE user_sessions SET revoked_at = ? WHERE revoked_at IS NOT NULL`,
+    )
+      .bind(new Date(Date.now() - 120_000).toISOString())
+      .run();
 
     const reused = await api('/auth/refresh', { method: 'POST', cookie: firstCookie });
     expect(reused.status).toBe(401);
