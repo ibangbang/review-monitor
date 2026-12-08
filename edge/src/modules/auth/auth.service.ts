@@ -44,7 +44,7 @@ export interface SessionResult {
 }
 
 export function accessTtl(env: Env): number {
-  return positiveNumber(env.ACCESS_TOKEN_TTL, 900);
+  return positiveNumber(env.ACCESS_TOKEN_TTL, 3_600);
 }
 
 export function refreshTtl(env: Env): number {
