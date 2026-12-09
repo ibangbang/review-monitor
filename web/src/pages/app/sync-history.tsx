@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { History, RefreshCw, Search } from 'lucide-react';
+import { History, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import { useActiveWorkspace } from '@/store/session';
 import { qk } from '@/lib/queryKeys';
 import {
@@ -107,68 +107,83 @@ export function SyncHistoryPage() {
         }
       />
 
-      <div className="rounded-xl border bg-card px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[12rem] flex-1">
-            <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              className="h-8 pl-8 text-[12.5px]"
-              placeholder="按应用、商店应用 ID 或任务 ID 过滤本页"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-            />
-          </div>
-          <Select
-            className="h-8 w-[9rem] text-[12.5px]"
-            value={applicationId}
-            onChange={(event) => patchFilter(setApplicationId, event.target.value)}
-          >
-            <option value="">全部应用</option>
-            {appsQuery.data?.items.map((app) => (
-              <option key={app.id} value={app.id}>
-                {app.name}
-              </option>
-            ))}
-          </Select>
-          <Select
-            className="h-8 w-[7.5rem] text-[12.5px]"
-            value={storeType}
-            onChange={(event) => patchFilter(setStoreType, event.target.value)}
-          >
-            <option value="">全部市场</option>
-            {SUPPORTED_STORES.map((type) => (
-              <option key={type} value={type}>
-                {STORE_LABELS[type]}
-              </option>
-            ))}
-          </Select>
-          <Select
-            className="h-8 w-[7.5rem] text-[12.5px]"
-            value={status}
-            onChange={(event) => patchFilter(setStatus, event.target.value)}
-          >
-            <option value="">全部状态</option>
-            {(Object.keys(STATUS_META) as SyncTaskStatus[]).map((value) => (
-              <option key={value} value={value}>
-                {STATUS_META[value].label}
-              </option>
-            ))}
-          </Select>
-          <Select
-            className="h-8 w-[7.5rem] text-[12.5px]"
-            value={days}
-            onChange={(event) => patchFilter(setDays, event.target.value)}
-          >
-            {DAY_OPTIONS.map((value) => (
-              <option key={value} value={String(value)}>
-                近 {value} 天
-              </option>
-            ))}
-          </Select>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[12rem] flex-1 sm:max-w-[18rem]">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="h-8 w-full pl-8 text-[12.5px]"
+            placeholder="过滤应用 / 商店应用 ID / 任务 ID"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+          />
         </div>
+        <Select
+          className="h-8 w-[8.5rem] text-[12.5px]"
+          value={applicationId}
+          onChange={(event) => patchFilter(setApplicationId, event.target.value)}
+        >
+          <option value="">全部应用</option>
+          {appsQuery.data?.items.map((app) => (
+            <option key={app.id} value={app.id}>
+              {app.name}
+            </option>
+          ))}
+        </Select>
+        <Select
+          className="h-8 w-[7.5rem] text-[12.5px]"
+          value={storeType}
+          onChange={(event) => patchFilter(setStoreType, event.target.value)}
+        >
+          <option value="">全部市场</option>
+          {SUPPORTED_STORES.map((type) => (
+            <option key={type} value={type}>
+              {STORE_LABELS[type]}
+            </option>
+          ))}
+        </Select>
+        <Select
+          className="h-8 w-[7.5rem] text-[12.5px]"
+          value={status}
+          onChange={(event) => patchFilter(setStatus, event.target.value)}
+        >
+          <option value="">全部状态</option>
+          {(Object.keys(STATUS_META) as SyncTaskStatus[]).map((value) => (
+            <option key={value} value={value}>
+              {STATUS_META[value].label}
+            </option>
+          ))}
+        </Select>
+        <Select
+          className="h-8 w-[7.5rem] text-[12.5px]"
+          value={days}
+          onChange={(event) => patchFilter(setDays, event.target.value)}
+        >
+          {DAY_OPTIONS.map((value) => (
+            <option key={value} value={String(value)}>
+              近 {value} 天
+            </option>
+          ))}
+        </Select>
+        {applicationId || storeType || status || keyword || days !== '7' ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 px-2 text-[12.5px]"
+            onClick={() => {
+              setApplicationId('');
+              setStoreType('');
+              setStatus('');
+              setKeyword('');
+              setDays('7');
+              setPage(1);
+            }}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" /> 重置
+          </Button>
+        ) : null}
       </div>
 
-      <div className="rounded-xl border bg-card">
+      <div className="overflow-hidden rounded-xl border bg-card shadow-card">
         {listQuery.isLoading ? (
           <div className="p-5">
             <LoadingBlock rows={5} />
